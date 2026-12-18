@@ -85,7 +85,15 @@ def audit_lean_directory(lean_dir: Path, *, run_kernel: bool = True) -> dict[str
             delete=False,
             encoding="utf-8",
         ) as tmp:
-            tmp.write("import Proof\n#print axioms balanced_gramreg_master_verified\n")
+            tmp.write(
+                "import Proof\n"
+                "import DriftProof\n"
+                "import AtlasProof\n"
+                "#print axioms balanced_gramreg_master_verified\n"
+                "#print axioms theorem4_open_pocket_blindness_proof\n"
+                "#print axioms theorem5_block_sum_identifiability_proof\n"
+                "#print axioms theorem6_closed_loop_atlas_proof\n"
+            )
             tmp_path = Path(tmp.name)
 
         try:
@@ -98,12 +106,12 @@ def audit_lean_directory(lean_dir: Path, *, run_kernel: bool = True) -> dict[str
             )
             out = (proc.stdout + "\n" + proc.stderr).strip()
             kernel_checked = True
-            if "does not depend on any axioms" in out:
-                axioms_used = []
-            else:
-                m = re.search(r"depends on axioms:\s*\[([^\]]*)\]", out)
-                if m:
-                    axioms_used = [a.strip() for a in m.group(1).split(",") if a.strip()]
+            found_axioms: set[str] = set()
+            for m in re.finditer(r"depends on axioms:\s*\[([^\]]*)\]", out):
+                for a in m.group(1).split(","):
+                    if a.strip():
+                        found_axioms.add(a.strip())
+            axioms_used = sorted(found_axioms)
         finally:
             tmp_path.unlink(missing_ok=True)
 

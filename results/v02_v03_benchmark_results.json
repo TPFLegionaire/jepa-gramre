@@ -1,0 +1,59 @@
+{
+  "device": "cuda",
+  "gpu_name": "NVIDIA GeForce RTX 3090",
+  "elapsed_seconds": 284.65,
+  "v02_rgb_umaze_drift_trigger": {
+    "direct_actor_success": 0.0,
+    "naive_1step_gate_cem_success": 0.0,
+    "every_step_graph_success": 98.33,
+    "every_step_graph_calls": 16.97,
+    "waypoint_drift_trigger_success": 90.83,
+    "waypoint_drift_trigger_calls": 3.37,
+    "seeds": [
+      11,
+      23,
+      37,
+      53,
+      71
+    ],
+    "planner_call_reduction_factor": 5.0
+  },
+  "v03_rgb_atlas_360_swingup": {
+    "seeds": [
+      11,
+      23,
+      37,
+      53,
+      71
+    ],
+    "sigreg_180_swingup_pct": 16.2,
+    "global_gramreg_180_swingup_pct": 3.4,
+    "atlas_gramreg_180_swingup_pct": 66.2,
+    "cos_theta_r2_sigreg": 0.465,
+    "cos_theta_r2_global_gramreg": 0.059,
+    "cos_theta_r2_atlas_gramreg": 0.787,
+    "per_seed_rates": {
+      "sigreg_180_swingup": [
+        9.4,
+        15.6,
+        21.9,
+        34.4,
+        0.0
+      ],
+      "global_gramreg_180_swingup": [
+        1.6,
+        1.6,
+        0.0,
+        14.1,
+        0.0
+      ],
+      "atlas_gramreg_180_swingup": [
+        96.9,
+        26.6,
+        7.8,
+        100.0,
+        100.0
+      ]
+    }
+  }
+}

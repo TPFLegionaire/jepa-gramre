@@ -1,73 +1,87 @@
 # jepa-gramreg
 
-Controllability-Gramian spectral regularization, asymmetric latent metrics, and cached-plan drift triggers for Joint-Embedding Predictive Architecture (JEPA) world models.
+Controllability-Gramian spectral regularization, multi-chart manifold atlases, and cached-plan drift triggers for Joint-Embedding Predictive Architecture (JEPA) world models.
 
 [![Zenodo DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25316851.svg)](https://doi.org/10.5281/zenodo.25316851)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Lean 4.36.0](https://img.shields.io/badge/Lean-4.36.0%20(0%20sorry)-blue.svg)](lean/)
-[![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776ab.svg)](pyproject.toml)
+[![Lean 4.36.0](https://img.shields.io/badge/Lean-4.36.0%20(6%20theorems%2C%200%20sorry)-blue.svg)](lean/)
+[![Version](https://img.shields.io/badge/Release-v0.3.0-16a34a.svg)](pyproject.toml)
 
 <p align="center">
   <img src="docs/assets/card1_pixel_rollout_comparison.gif" alt="Closed-loop 64x64 RGB CartPole stabilization under moving visual distractors: Balanced-GramReg keeps the pole upright while isotropic LeJEPA SIGReg drops it" width="840" />
 </p>
 <p align="center">
-  <em>Closed-loop 64x64 RGB CartPole control from raw camera pixels with three high-contrast bouncing distractor sprites. Isotropic whitening (LeJEPA / SIGReg, left, 0.0% success) crushes the unstable tilt signal beneath distractor variance and drops the pole. Balanced-GramReg (right, 82.3% success across 5 seeds) amplifies controllable unstable directions, suppresses the distractor nullspace, and holds the pole upright.</em>
+  <em>v0.1.0 Upright Stabilization: Closed-loop 64x64 RGB CartPole control from raw camera pixels with three high-contrast bouncing distractor sprites. Isotropic whitening (LeJEPA / SIGReg, left, 0.0% success) crushes the unstable tilt signal beneath distractor variance and drops the pole. Balanced-GramReg (right, 82.3% success across 5 seeds) amplifies controllable unstable directions, suppresses the distractor nullspace, and holds the pole upright.</em>
 </p>
 
 ## What this package does
 
 `jepa-gramreg` is a pure-PyTorch plugin layer for action-conditioned JEPA world models. It imports directly into [`facebookresearch/eb_jepa`](https://github.com/facebookresearch/eb_jepa), [`galilai-group/lejepa`](https://github.com/galilai-group/lejepa), [`lucas-maes/le-wm`](https://github.com/lucas-maes/le-wm), and [`galilai-group/stable-worldmodel`](https://github.com/galilai-group/stable-worldmodel).
 
-Modern self-supervised world models predict future states in an abstract embedding space rather than reconstructing every camera pixel. To stop the encoder from collapsing every input to the same constant vector, standard libraries add an isotropic variance and covariance penalty (`VICReg` or `SIGReg`) that forces every embedding axis to have equal unit variance ($\Sigma_z \to I_D$).
+Self-supervised world models predict future states in an abstract embedding space rather than reconstructing every camera pixel. To stop the encoder from collapsing every input to the same constant vector, standard libraries add an isotropic variance and covariance penalty (`VICReg` or `SIGReg`) that forces every embedding axis to have equal unit variance ($\Sigma_z \to I_D$).
 
-Equal variance works well for static image classification and stable tabletop pushing. It breaks open-loop unstable machines such as inverted pendulums, cartpoles, bipedal robots, rockets, and quadrotors. Because an unstable tilt grows exponentially over $H$ prediction steps, forcing the embedding back to unit variance forces the encoder to shrink small initial tilt angles exponentially by $|\lambda_{\max}|^{-H}$. At the same time, unpredictable background motion receives the same unit variance budget as the physical body you need to steer.
+Equal variance works well for static image classification and stable tabletop pushing. It breaks continuous physical control across three failure walls, which `jepa-gramreg` solves across three modular layers:
 
-`jepa-gramreg` replaces isotropic whitening with **Balanced-GramReg**:
-1. It estimates local latent dynamics $(A_z, B_z)$ and computes the $H$-step finite-horizon **Controllability Gramian** $W_H = \sum_{k=0}^{H-1} A_z^k B_z B_z^\top (A_z^\top)^k$ in guarded `float64` precision.
-2. It shapes the embedding covariance toward a basis-invariant, floor-anchored, log-tempered Gramian target $\Sigma_{\text{Gram}} = U_{\text{ctrl}} \operatorname{diag}(w) U_{\text{ctrl}}^\top$ so unstable controllable modes retain high signal-to-noise ratio without starving slower secondary controllable modes.
-3. It quenches variance in the orthogonal uncontrollable nullspace $(I - U_{\text{ctrl}} U_{\text{ctrl}}^\top)$ so moving background distractors collapse toward zero instead of hijacking planner costs.
-4. It exposes asymmetric directed cost protocols (`DirectedLatentMetric`) and identifiable action block-sum drift detectors (`WaypointAdapter` and `BlockSumRoundTripDriftTrigger`) so fast sub-millisecond controllers couple cleanly to global topological reachability planners.
+1. **Unstable balance under visual clutter (`v0.1.0` `BalancedGramReg`):** An unstable tilt grows exponentially over $H$ prediction steps, so forcing unit variance forces the encoder to shrink small initial tilt angles exponentially by $|\lambda_{\max}|^{-H}$ while giving background clutter equal variance. `BalancedGramReg` shapes latent covariance toward a floor-anchored, log-tempered **Controllability Gramian** $\Sigma_{\text{Gram}} = U_{\text{ctrl}} \operatorname{diag}(w) U_{\text{ctrl}}^\top$ and quenches uncontrollable distractor nullspaces.
+2. **Dead-end detours and mid-episode disturbances (`v0.2.0` `WaypointAdapter` + `BlockSumRoundTripDriftTrigger`):** Fast `<0.5 ms` action operators get trapped inside U-shaped dead-end walls, while querying a global reachability graph at every step is computationally expensive. `WaypointAdapter` tracks episode-start topological waypoints at `<0.2 ms` per step and uses identifiable $k$-step action block-sums to re-query the global graph only when an external shove or dynamic obstacle deflects the agent (`90.8%` RGB goal reach at **`5.0x` fewer global planner calls**).
+3. **Full $360^\circ$ rotary swing-up on closed manifolds (`v0.3.0` `AtlasGramReg` + `LocalChartLQRAtlas`):** Across a full $360^\circ$ circle ($S^1$), any single global linear control matrix cancels $+B_z(0^\circ)$ at the top against $-B_z(180^\circ)$ at the bottom ($\oint_{S^1} \frac{\partial h}{\partial \theta}\,d\theta = 0$). `AtlasGramReg` partitions the embedding manifold into overlapping local coordinate charts via farthest-point seeding, lifting `180-degree` downward-to-upright RGB swing-up under moving distractors from `3.4%` (single-chart GramReg) and `16.2%` (`SIGReg`) to **`66.2%` across 5 seeds** (`96.9%` to `100.0%` on converged chart seeds).
 
 ## Plain-English guide
 
-Imagine trying to balance an upright broomstick on the palm of your hand while three brightly colored televisions flash behind it.
+### 1. Balancing a falling broomstick in front of flashing televisions (`BalancedGramReg`)
 
-To keep the broomstick from falling, your eyes have to notice tiny millimeter tilts at the very top of the stick before gravity pulls it past the point of no return. You also have to ignore the flashing televisions because moving your hand does not control what is on the screens.
+Imagine balancing an upright broomstick on the palm of your hand while three brightly colored televisions flash behind it. To keep the broomstick upright, your eyes must spot tiny millimeter tilts at the top of the stick immediately, and you must ignore the televisions because moving your hand does not control what appears on the screens.
 
-A standard JEPA world model learns by compressing the camera feed into a short list of numbers (an embedding). To prevent the neural network from cheating and outputting zeros for everything, standard training rules force every number in that list to spread out equally to a fixed size of `1.0`. That rule creates two failures on unstable machines:
+Standard JEPA training forces every axis of the neural network's memory to have the same fixed size of `1.0`. Because a falling broomstick accelerates rapidly over time, squeezing its huge future motion into a box of size `1.0` forces the network to zoom way out on the broomstick axis, making early tilts invisible. Meanwhile, the flashing televisions also get stretched to size `1.0`, tricking the planner into chasing television colors instead of catching the stick.
 
-1. **The zoom-out trap on falling objects.** Because a falling broomstick accelerates rapidly over a multi-step prediction window, its future motion covers a huge range. To squeeze that huge future range down into a fixed box of size `1.0`, the network zooms way out on the broomstick axis. Tiny early tilts become microscopic inside the embedding, so the controller cannot feel the stick tipping until it is already crashing.
-2. **The distractor trap.** The flashing televisions in the background also get stretched or squeezed to size `1.0`. To a blind planner measuring distances in that embedding space, matching the colors on the background televisions looks three times more urgent than catching the falling broomstick.
-
-**How `jepa-gramreg` fixes both traps:**
-During training, `jepa-gramreg` asks a simple physical question of every direction in the embedding space: *"When I move the motors, how strongly does this direction respond over the next few steps?"*
-- Directions that do **not** respond to your motors at all (the flashing televisions, clouds, and background clutter) sit in the uncontrollable nullspace. `jepa-gramreg` shrinks them out of the way.
-- Fast-falling physical directions (the tipping angle of the broomstick) get an amplified variance budget so small early tilts stay sharp and readable.
-- Slower physical directions (such as keeping your feet centered in the room while balancing the stick) keep a guaranteed baseline floor of `1.0` so the fast unstable axis never crowds them out.
+`BalancedGramReg` tests which directions in memory actually respond when the motors push. Directions that do not respond to the motors (the televisions) get shrunk toward zero. Fast-falling physical directions get an amplified budget so tiny tilts stay sharp, while slower physical directions keep a guaranteed floor of `1.0` so nothing controllable gets lost.
 
 <p align="center">
   <img src="docs/assets/card2_architecture_diagram.png" alt="Geometric comparison between isotropic SIGReg whitening and Balanced-GramReg controllability-Gramian shaping" width="840" />
 </p>
 
+### 2. Driving around U-shaped cul-de-sacs without recalculating GPS every millisecond (`DriftTrigger`)
+
+Suppose your destination sits straight ahead on the other side of a brick cul-de-sac wall. A greedy reflex driver steers straight toward the destination beacon and gets stuck nose-first against the brick wall. Checking whether one step of driving obeys the laws of physics does not warn you before entering the cul-de-sac, because driving *into* an open cul-de-sac obeys normal road physics until the bumper hits the bricks (`0.0%` early warning).
+
+Instead, a smart driver computes one coarse map route around the wall at the start of the trip (`WaypointAdapter`), follows the waypoints rapidly with reflexes, and checks a 4-step **odometer sum** (`BlockSumRoundTripDriftTrigger`): *"Did my last four steering inputs add up to the total movement I actually observed?"* If a sudden crosswind or obstacle shoves the car off course, the 4-step sum disagrees and triggers a fresh GPS route immediately, cutting global map queries by **`5.0x`**.
+
+<p align="center">
+  <img src="docs/assets/card5_umaze_drift_comparison.gif" alt="64x64 RGB U-Maze with moving distractors and outer-corridor crosswind shove: Naive 1-Step Gate gets trapped while WaypointAdapter + DriftTrigger detours, detects the shove, replans, and reaches the goal" width="760" />
+</p>
+
+### 3. Swinging a heavy pendulum all the way up from the bottom (`AtlasGramReg`)
+
+When a pendulum hangs straight down at `180 degrees`, pushing the motor clockwise moves the tip to the **left**. When the same pendulum stands straight up at `0 degrees`, pushing the motor clockwise moves the tip to the **right**. If a neural network tries to fit **one single average rule** across the entire `360-degree` circle, "pushing clockwise moves left" and "pushing clockwise moves right" cancel out to zero (`3.4%` success).
+
+`AtlasGramReg` divides the circle into eight local neighborhoods (like a map atlas of local city street grids instead of one distorted flat globe) and applies `BalancedGramReg` separately inside each neighborhood, with gravity-cancelling handoffs from the bottom all the way to the top.
+
+<p align="center">
+  <img src="docs/assets/card6_atlas_360_swingup.gif" alt="64x64 RGB 180-degree downward-to-upright swing-up with 3 moving distractors: LeJEPA SIGReg fails near the bottom while Atlas-GramReg swings up through 90 degrees and locks upright" width="760" />
+</p>
+
 ## Formal vs. empirical scope
 
-To keep machine-checked algebra separate from non-convex deep-learning experiments, the table below lists what the Lean 4.36.0 kernel proves versus what PyTorch benchmarks measure.
+To keep machine-checked algebra separate from non-convex deep-learning experiments, the table below lists what the Lean 4.36.0 kernel proves (`6` theorems, `0 sorry`) versus what PyTorch benchmarks measure.
 
 | Claim or property | Verification method | Exact assumptions and scope | Source files |
 | :--- | :--- | :--- | :--- |
-| **Theorem 1:** Isotropic whitening ($\Sigma_z = I$) forces squared inverse-dynamics Lipschitz gain to grow exponentially $\ge (p/q)^{2H} \ge 1 + 2Hq$ on any unstable rational mode $p/q > 1$. | **Lean 4.36.0 kernel** (`0 sorry`, core `Nat`, axioms: `propext`, `Quot.sound`) | Discrete rational variance identity $e_{\text{num}}^2 v_H = e_{\text{den}}^2 v_0$ under open-loop variance growth. | [`lean/ProblemStatement.lean`](lean/ProblemStatement.lean), [`lean/Proof.lean`](lean/Proof.lean) |
-| **Theorem 2:** Un-tempered raw Gramian targets starve secondary controllable modes, bounding slow-mode trace share by $v_{\text{slow}} / (v_{\text{fast}} + v_{\text{slow}}) \le 1 / (M + 1)$ as dominance $M \to \infty$. | **Lean 4.36.0 kernel** (`0 sorry`, zero external Mathlib dependencies) | Multi-mode spectral dominance $M \cdot v_{\text{slow}} \le v_{\text{fast}}$. | [`lean/Proof.lean`](lean/Proof.lean) |
-| **Theorem 3:** Floor-anchored, bounded-excess `Balanced-GramReg` achieves non-collapse, strict unstable gain amplification ($w_{\text{slow}} < w_{\text{fast}}$), and slow-mode spectral floor $\ge 1 / (K + 2)$. | **Lean 4.36.0 kernel** (`0 sorry`, zero external Mathlib dependencies) | Tempered excess $0 < \delta_{\text{fast}} \le K \cdot v_{\text{floor}}$ anchored above floor $v_{\text{floor}} > 0$. | [`lean/Proof.lean`](lean/Proof.lean) |
-| **Nonlinear RGB ConvNet control under moving distractors:** `100.0%` upright stabilization on RGB InvertedPendulum and `82.3%` on RGB CartPole (`96.5%` causal pixel attribution) versus `0.0%` to `3.6%` for isotropic baselines. | **Empirical PyTorch** (5 seeds: `11, 23, 37, 53, 71`, `64x64` RGB pairs) | Continuous Adam optimization over nonlinear CoordConv encoders; Lean does not verify non-convex SGD convergence. | Zenodo [`10.5281/zenodo.25316851`](https://doi.org/10.5281/zenodo.25316851) |
-| **High-dimension ViT and mixed-precision numerical guards:** zero `NaN` backward gradients at `D = 512 >> m*H = 64` and `B = 32 < D` across `fp32`, `bf16`, CUDA (TF32 off), and Apple MPS CPU fallback. | **Automated `pytest` suite** (`9/9` unit tests + `autograd.gradcheck`) | `float64` low-rank SVD and Lorentzian-damped `eigh`, Ledoit-Wolf shrinkage, and step-45 DARE residual guard (`<= 1e-4`). | [`src/jepa_gramreg/numerics.py`](src/jepa_gramreg/numerics.py), [`tests/`](tests/) |
+| **Theorem 1:** Isotropic whitening ($\Sigma_z = I$) forces squared inverse-dynamics Lipschitz gain to grow exponentially $\ge (p/q)^{2H} \ge 1 + 2Hq$ on any unstable rational mode $p/q > 1$. | **Lean 4.36.0 kernel** (`0 sorry`, core `Nat`, axioms: `propext`, `Quot.sound`) | Discrete rational variance identity $e_{\text{num}}^2 v_H = e_{\text{den}}^2 v_0$. | [`lean/ProblemStatement.lean`](lean/ProblemStatement.lean), [`lean/Proof.lean`](lean/Proof.lean) |
+| **Theorem 2:** Un-tempered raw Gramian targets starve secondary controllable modes, bounding slow-mode trace share by $v_{\text{slow}} / (v_{\text{fast}} + v_{\text{slow}}) \le 1 / (M + 1)$. | **Lean 4.36.0 kernel** (`0 sorry`, zero external Mathlib dependencies) | Multi-mode dominance ratio $M \cdot v_{\text{slow}} \le v_{\text{fast}}$. | [`lean/Proof.lean`](lean/Proof.lean) |
+| **Theorem 3:** Floor-anchored `Balanced-GramReg` achieves non-collapse, unstable gain amplification ($w_{\text{slow}} < w_{\text{fast}}$), and slow-mode trace floor $\ge 1 / (K + 2)$. | **Lean 4.36.0 kernel** (`0 sorry`, zero external Mathlib dependencies) | Tempered excess $0 < \delta_{\text{fast}} \le K \cdot v_{\text{floor}}$. | [`lean/Proof.lean`](lean/Proof.lean) |
+| **Theorem 4 (`v0.2`):** Any local forward-inverse gate inside an open dead-end pocket ($y + a \le L < y_{\text{goal}}$) has exact zero model discrepancy while shrinking Euclidean goal distance. | **Lean 4.36.0 kernel** (`0 sorry`, core `Nat`) | Piecewise pocket clamping dynamics `PocketTrueStep L y a`. | [`lean/DriftStatement.lean`](lean/DriftStatement.lean), [`lean/DriftProof.lean`](lean/DriftProof.lean) |
+| **Theorem 5 (`v0.2`):** Per-step inverse dynamics over $k \ge 2$ steps is unidentifiable under nullspace shifts $(a_1 + \delta, a_2 - \delta)$, whereas the action block-sum $a_1 + a_2$ uniquely detects non-zero external drift $w \neq 0$. | **Lean 4.36.0 kernel** (`0 sorry`, core `Int`) | Additive linear block transition $z_{\text{end}} - z_{\text{start}} = b(a_1 + a_2) + w$. | [`lean/DriftProof.lean`](lean/DriftProof.lean) |
+| **Theorem 6 (`v0.3`):** Around any closed periodic cycle $h_N = h_0$ (discrete $S^1$), global tangent increments sum identically to zero, whereas a two-chart atlas at any separated posture $h_m \neq h_0$ preserves strictly positive squared sensitivity on both charts. | **Lean 4.36.0 kernel** (`0 sorry`, core `Int`) | Periodic discrete embedding $h: \mathbb{N} \to \mathbb{Z}$ with $h_N = h_0$ and $h_m \neq h_0$. | [`lean/AtlasStatement.lean`](lean/AtlasStatement.lean), [`lean/AtlasProof.lean`](lean/AtlasProof.lean) |
+| **Nonlinear RGB ConvNet control across 5 seeds (`11, 23, 37, 53, 71`):** `100.0%` upright RGB Pendulum, `82.3%` upright RGB CartPole, `90.8%` RGB U-Maze drift recovery (`5.0x` fewer graph calls), and `66.2%` RGB `180-deg` Swing-Up (`vs 16.2% SIGReg, 3.4% Global-GramReg`). | **Empirical PyTorch** (`64x64` RGB pairs with high-contrast moving distractors) | Continuous Adam optimization over nonlinear CoordConv encoders; Lean does not verify non-convex SGD trajectories. | [`benchmarks/`](benchmarks/), [`results/`](results/) |
+| **High-dimension ViT and mixed-precision numerical guards:** zero `NaN` backward gradients at `D = 512 >> m*H = 64` and `B = 32 < D` across `fp32`, `bf16`, CUDA (TF32 off), and Apple MPS CPU fallback. | **Automated `pytest` suite** (`10/10` unit tests + `autograd.gradcheck`) | `float64` low-rank SVD and Lorentzian-damped `eigh`, Ledoit-Wolf shrinkage, and step-45 DARE residual guard (`<= 1e-4`). | [`src/jepa_gramreg/numerics.py`](src/jepa_gramreg/numerics.py), [`tests/`](tests/) |
 
-## Benchmark evidence
+## Benchmark evidence (5 seeds: `11, 23, 37, 53, 71`)
 
-Across five random seeds (`11, 23, 37, 53, 71`), all methods share the same encoder architecture, exploratory rollout dataset, 420-step Adam optimization budget, and discrete algebraic Riccati (DARE) LQR controller. Only the latent covariance regularizer changes.
+### v0.1.0: Unstable upright continuous control under visual distractors
 
-| Environment | LeJEPA / SIGReg | EP-IDM + SIGReg | AnisoWM (learned diag) | Raw-GramReg (un-tempered) | **Balanced-GramReg (ours)** |
+| Environment | LeJEPA / SIGReg | EP-IDM + SIGReg | AnisoWM (learned diag) | Raw-GramReg | **Balanced-GramReg (`v0.1`)** |
 | :--- | :---: | :---: | :---: | :---: | :---: |
-| **12D Multi-Mode Unstable Plant** (12 sensors, fast + slow unstable modes + noise) | `8.5%` | `2.6%` | `20.5%` | `80.9%` (`erank 1.83`) | **`87.8%`** `[80.1, 94.2]` (`erank 2.91`) |
+| **12D Multi-Mode Unstable Plant** | `8.5%` | `2.6%` | `20.5%` | `80.9%` (`erank 1.83`) | **`87.8%`** `[80.1, 94.2]` (`erank 2.91`) |
 | **64x64 RGB InvertedPendulum + 3 Moving Distractors** | `1.1%` | `3.0%` | `3.6%` | n/a | **`100.0%`** `[100.0, 100.0]` |
 | **64x64 RGB CartPole + 3 Moving Distractors** | `0.0%` | `0.8%` | `0.2%` | n/a | **`82.3%`** `[65.0, 95.5]` (`erank 3.57`) |
 
@@ -83,9 +97,32 @@ Across five random seeds (`11, 23, 37, 53, 71`), all methods share the same enco
   <img src="docs/assets/card1_pixel_rollout_filmstrip.png" alt="Frame-by-frame RGB CartPole rollout filmstrip comparing SIGReg pole collapse against Balanced-GramReg stabilization" width="840" />
 </p>
 
-## Architecture and roadmap
+### v0.2.0: 64x64 RGB U-Maze detour + outer-corridor crosswind shove
 
-`jepa-gramreg` is structured as a three-layer control stack for JEPA world models:
+| Planner strategy | RGB Goal Reach Rate (5 seeds) | Global Graph Calls / Episode | Compute Reduction |
+| :--- | :---: | :---: | :---: |
+| **Direct Search-Free Actor (`<0.2 ms`)** | `0.0%` | `0.0` | Trapped in U-pocket |
+| **Naive 1-Step Round-Trip Gate + Local CEM** | `0.0%` | `0.0` | Blind pre-contact + CEM local minimum |
+| **Every-Step Global Reachability Graph** | `98.3%` | `17.0` | `1.0x` baseline |
+| **`WaypointAdapter` + `BlockSumRoundTripDriftTrigger` (`v0.2`)** | **`90.8%`** | **`3.4`** | **`5.0x` fewer global graph calls** |
+
+<p align="center">
+  <img src="docs/assets/card5_umaze_drift_summary.png" alt="5-seed 64x64 RGB U-Maze goal reach rate and 5.0x reduction in global graph planner calls via BlockSumRoundTripDriftTrigger" width="840" />
+</p>
+
+### v0.3.0: 64x64 RGB `180-degree` downward-to-upright swing-up + 3 moving distractors
+
+| Regularizer (shared 5-chart affine LQR evaluation on `SIGReg` & `Atlas-GramReg`) | `180-deg` RGB Swing-Up Success (5 seeds) | `cos(theta)` Hemisphere Probe $R^2$ | Peak Seed Success |
+| :--- | :---: | :---: | :---: |
+| **Single-Chart Global `Balanced-GramReg`** ($S^1$ cancellation) | `3.4%` | `0.059` | `14.1%` |
+| **LeJEPA / `SIGReg`** (isotropic unit covariance) | `16.2%` | `0.465` | `34.4%` |
+| **`Atlas-GramReg` (`v0.3`, 8 local $S^1$ charts)** | **`66.2%`** (`4.1x` vs `SIGReg`) | **`0.787`** (up to `0.996`) | **`100.0%`** (`3/5` seeds at `96.9%-100%`) |
+
+<p align="center">
+  <img src="docs/assets/card6_atlas_360_summary.png" alt="5-seed 64x64 RGB 180-degree downward-to-upright swing-up and S1 hemisphere cos(theta) linear-probe R2 comparing SIGReg, Single-Chart Global GramReg, and Atlas-GramReg" width="840" />
+</p>
+
+## Architecture
 
 ```mermaid
 flowchart LR
@@ -93,14 +130,14 @@ flowchart LR
         P["Reachability Graph (e.g. Preplay BVP)"]
     end
 
-    subgraph Mid["Mid-Level Planner Bridge (jepa-gramreg v0.1 / v0.2)"]
+    subgraph Mid["Mid-Level Planner Bridge (jepa-gramreg v0.2)"]
         WA["WaypointAdapter + DirectedLatentMetric"]
         DT["BlockSumRoundTripDriftTrigger (k-step action sum)"]
     end
 
-    subgraph Low["Low-Level Stabilizing World Model (jepa-gramreg v0.1 / v0.3)"]
-        BG["BalancedGramReg / Atlas-GramReg Loss"]
-        LQR["Guarded float64 DARE LQR / Fast Actor (<0.5 ms)"]
+    subgraph Low["Low-Level Stabilizing World Model (jepa-gramreg v0.1 + v0.3)"]
+        BG["BalancedGramReg / AtlasGramReg (8 local charts)"]
+        LQR["Guarded float64 DARE + Affine Gravity-Compensated LQR"]
     end
 
     P -->|"Coarse waypoints [z_w1 ... z_wm]"| WA
@@ -108,12 +145,8 @@ flowchart LR
     LQR -->|"Continuous torque u_t"| Plant["Unstable Visual Plant + Distractors"]
     Plant -->|"RGB frames"| BG
     BG -->|"Nullspace-quenched latent z_t"| DT
-    DT -->|"Replan only on physical drift"| P
+    DT -->|"Replan only on physical drift (5.0x fewer calls)"| P
 ```
-
-- **`v0.1.0` (Shipped):** `BalancedGramReg` core loss, `EBJEPAGramRegLoss` and `LeJEPAGramRegLoss` drop-in ecosystem wrappers, ViT `D >> m*H` `float64` spectral and Riccati guards, `NullspaceGramianAdapter` for frozen checkpoints, `DirectedLatentMetric` + `WaypointAdapter` + `BlockSumRoundTripDriftTrigger`, and Lean 4.36.0 proofs of Theorems 1 to 3.
-- **`v0.2.0` (In progress):** Formal Lean 4.36.0 proofs of open-corridor local-gate blindness ($k < L$) and $k$-step action block-sum identifiability, paired with a `64x64` RGB dynamic-obstacle U-maze benchmark demonstrating `5x` to `10x` lower amortized planning cost via `WaypointAdapter` + `BlockSumRoundTripDriftTrigger`.
-- **`v0.3.0` (Planned):** **Atlas-GramReg** (multi-step local-chart controllability-Gramian regularization) overcoming the closed-loop zero-integral obstruction $\oint_{S^1} \frac{\partial h}{\partial \theta}\,d\theta = 0$ on compact rotary manifolds ($S^1$ and $SO(3)$) for full $360^\circ$ RGB CartPole-Swingup and Acrobot control.
 
 ## Installation
 
@@ -158,8 +191,6 @@ loss.backward()
 
 ### 2. Drop-in regularizer in `galilai-group/lejepa` (`bfloat16`-safe)
 
-`LeJEPAGramRegLoss` accepts `bfloat16` ViT embeddings directly, upcasts spectral and Ledoit-Wolf shrinkage operations to `float64` with CUDA TF32 disabled, and supports optional `lejepa` univariate slicing tests on standardized residuals:
-
 ```python
 from jepa_gramreg import LeJEPAGramRegLoss
 
@@ -168,9 +199,23 @@ reg_loss = reg_fn(z_t, a_t, z_next)
 reg_loss.backward()
 ```
 
-### 3. Cached-plan drift invalidation (`WaypointAdapter` + `BlockSumRoundTripDriftTrigger`)
+### 3. Multi-chart `AtlasGramReg` for $360^\circ$ rotary manifolds (`v0.3.0`)
 
-Local 1-step forward-inverse discrepancy gates cannot detect open dead-end U-pockets before wall contact because walking into an open pocket obeys local physics (`0.0%` pre-contact recall in [`benchmarks/paper2_gate_probe.py`](benchmarks/paper2_gate_probe.py)). Instead, feed global reachability waypoints at episode start to `WaypointAdapter` and use `BlockSumRoundTripDriftTrigger` to trigger global replanning only when external disturbances or dynamic obstacles deflect the trajectory:
+```python
+from jepa_gramreg import AtlasGramReg, fit_affine_dynamics_ridge, solve_discrete_lqr_guarded
+
+atlas_reg = AtlasGramReg(
+	num_charts=8,
+	chart_coord_dim=4,
+	horizon=5,
+	nullspace_weight=0.50,
+	global_spread_weight=0.35,
+)
+loss, diag = atlas_reg(z_t, a_t, z_next, return_diagnostics=True)
+loss.backward()
+```
+
+### 4. Cached-plan drift invalidation (`WaypointAdapter` + `BlockSumRoundTripDriftTrigger`, `v0.2.0`)
 
 ```python
 from jepa_gramreg import (
@@ -195,35 +240,18 @@ if step_result.needs_global_replan:
 	pass
 ```
 
-### 4. Post-hoc controllable subspace projection (`NullspaceGramianAdapter`)
-
-When inspecting frozen embeddings, `NullspaceGramianAdapter` runs a two-stage Canonical Correlation Analysis (CCA) + Controllability-Gramian projection in closed form (`~150 ms`) and enforces explicit upstream license opt-in for non-commercial (`CC-BY-NC-4.0`) or copyleft (`GPL`) external weights:
-
-```python
-from jepa_gramreg import NullspaceGramianAdapter, require_upstream_license_opt_in
-
-require_upstream_license_opt_in("facebookresearch/eb_jepa", "Apache-2.0")
-
-adapter = NullspaceGramianAdapter(in_dim=512, out_dim=8, horizon=6)
-stats = adapter.fit_closed_form(z_t_frozen, a_t, z_next_frozen)
-z_ctrl = adapter(z_t_frozen)
-```
-
-> **Empirical scope note on frozen encoders:** As verified in [`results/paper2_gate_results.json`](results/paper2_gate_results.json), if a frozen ConvNet was pretrained exclusively with isotropic `SIGReg` under high-variance visual distractors, early spatial pooling discards roughly half of the unstable velocity signal (`oracle linear-probe R2 = 0.506`, `NullspaceGramianAdapter R2 = 0.540`). For closed-loop unstable stabilization from pixels, apply `BalancedGramReg` during encoder training or fine-tuning rather than relying on post-hoc linear heads alone.
-
-## Reproducing unit tests, Lean 4 proofs, and RTX 3090 gate probes
-
-Run the verification suite from the repository root:
+## Reproducing unit tests, Lean 4 proofs, and RTX 3090 benchmarks
 
 ```bash
-# 1. Run Python unit tests (ViT D=512 >> m*H=64, B=32 < D, bf16, gradcheck, guarded DARE, DriftTrigger)
+# 1. Run all 10 Python unit tests (ViT D=512 >> m*H=64, B=32 < D, bf16, gradcheck, guarded DARE, DriftTrigger, AtlasGramReg)
 pytest -q
 
-# 2. Compile and audit Lean 4.36.0 proofs (0 sorry, core Nat, builds in ~3 seconds with zero Mathlib download)
+# 2. Compile and audit all 6 Lean 4.36.0 theorems (0 sorry, core Nat/Int, ~3 seconds, zero Mathlib download)
 python scripts/verify_lean_zero_sorry.py
 
-# 3. Run the three empirical Paper #2 Gate probes (frozen adapter, 90-deg Gramian conditioning, U-pocket DriftTrigger)
+# 3. Reproduce the Paper #2 Gate probes and 5-seed v0.2 / v0.3 RGB benchmarks + animated GIFs
 python benchmarks/paper2_gate_probe.py
+python benchmarks/v02_v03_visual_benchmarks.py
 ```
 
 ## Lineage, related repositories, and acknowledgments
@@ -254,7 +282,7 @@ python benchmarks/paper2_gate_probe.py
 
 ## Citation
 
-If you use `jepa-gramreg` or `Balanced-GramReg` in academic or industrial work, cite:
+If you use `jepa-gramreg`, `Balanced-GramReg`, `BlockSumRoundTripDriftTrigger`, or `Atlas-GramReg` in academic or industrial work, cite:
 
 ```bibtex
 @misc{boissiere2026balancedgramreg,

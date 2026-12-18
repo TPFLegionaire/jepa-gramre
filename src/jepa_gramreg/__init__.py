@@ -1,5 +1,12 @@
 """jepa-gramreg: Controllability-Gramian regularization and planner interfaces for JEPA world models."""
 
+from jepa_gramreg.atlas import (
+    AtlasDiagnostics,
+    AtlasGramReg,
+    LocalChartLQRAtlas,
+    farthest_point_chart_indices,
+    fit_affine_dynamics_ridge,
+)
 from jepa_gramreg.gramreg import (
     BalancedGramReg,
     GramRegDiagnostics,
@@ -33,11 +40,13 @@ from jepa_gramreg.numerics import (
     solve_discrete_lqr_guarded,
 )
 
-__version__ = "0.1.0"
+__version__ = "0.3.0"
 
 __all__ = [
     "__version__",
     "AsymmetricQuasimetricHead",
+    "AtlasDiagnostics",
+    "AtlasGramReg",
     "BalancedGramReg",
     "BlockSumRoundTripDriftTrigger",
     "DirectedLatentMetric",
@@ -48,6 +57,7 @@ __all__ = [
     "GramRegDiagnostics",
     "GramianMahalanobisMetric",
     "LeJEPAGramRegLoss",
+    "LocalChartLQRAtlas",
     "NullspaceGramianAdapter",
     "RiccatiResult",
     "WaypointAdapter",
@@ -57,6 +67,7 @@ __all__ = [
     "compute_gramian_spectrum_fast",
     "effective_rank",
     "estimate_linear_dynamics_ridge",
+    "farthest_point_chart_indices",
     "ledoit_wolf_covariance",
     "require_upstream_license_opt_in",
     "safe_symmetric_eigh",
