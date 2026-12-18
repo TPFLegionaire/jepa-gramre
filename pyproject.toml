@@ -1,0 +1,61 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "jepa-gramreg"
+version = "0.1.0"
+description = "Controllability-Gramian spectral regularization, directed latent metrics, and cached-plan drift adapters for JEPA world models (drop-in layer for EB-JEPA and LeJEPA)."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.10"
+authors = [
+  { name = "Manuel Boissiere" }
+]
+keywords = [
+  "jepa",
+  "world-models",
+  "optimal-control",
+  "controllability-gramian",
+  "lqr",
+  "eb-jepa",
+  "lejepa",
+  "lean4"
+]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Intended Audience :: Science/Research",
+  "License :: OSI Approved :: MIT License",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+# Intentionally stripped of local CUDA suffixes (+cuXXX) and decoupled from Lean/elan
+# so pip wheels install cleanly across Linux, macOS (MPS/CPU), and Windows.
+dependencies = [
+  "numpy>=1.24",
+  "torch>=2.1",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8.0",
+]
+benchmarks = [
+  "scipy>=1.11",
+  "torchvision>=0.16",
+]
+
+[project.urls]
+Repository = "https://github.com/TPFLegionaire/jepa-gramre"
+Paper = "https://doi.org/10.5281/zenodo.25316851"
+ORCID = "https://orcid.org/0009-0002-8942-9091"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

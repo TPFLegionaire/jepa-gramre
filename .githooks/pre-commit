@@ -1,0 +1,3 @@
+#!/usr/bin/env sh
+set -e
+python scripts/pre_commit_guard.py

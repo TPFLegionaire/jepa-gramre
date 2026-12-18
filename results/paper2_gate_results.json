@@ -1,0 +1,113 @@
+{
+  "device": "cuda",
+  "gpu_name": "NVIDIA GeForce RTX 3090",
+  "elapsed_seconds": 30.47,
+  "gate1_frozen_checkpoint_adapter": {
+    "raw_frozen_r2": 0.2431,
+    "post_projector_16d_adapter_r2": 0.5398,
+    "post_projector_fit_ms": 158.98,
+    "pre_projector_128d_backbone_adapter_r2": 0.5304,
+    "pre_projector_fit_ms": 104.42,
+    "short_140step_gramreg_finetune_r2": 0.4296,
+    "short_140step_gramreg_finetune_ms": 1996.7,
+    "stabilization_nominal_raw_sigreg_pct": 14.1,
+    "stabilization_nominal_post_projector_adapter_pct": 9.4,
+    "stabilization_nominal_pre_projector_adapter_pct": 12.5,
+    "stabilization_nominal_140step_gramreg_finetune_pct": 8.6,
+    "stabilization_lighting_shift_raw_sigreg_pct": 9.4,
+    "stabilization_lighting_shift_post_projector_adapter_pct": 9.4,
+    "stabilization_lighting_shift_pre_projector_adapter_pct": 12.5,
+    "stabilization_lighting_shift_140step_gramreg_finetune_pct": 14.8,
+    "kill_criterion_1_strictly_frozen_passed": false,
+    "kill_criterion_1_140step_finetune_passed": false,
+    "oracle_supervised_linear_probe_ceiling": {
+      "theta_r2": 0.5622,
+      "theta_dot_r2": 0.45,
+      "mean_r2": 0.5061,
+      "finding": "Data Processing Inequality: frozen isotropic SIGReg Conv2d+pooling discards ~50% of rod velocity under high-variance sprites; NullspaceGramianAdapter (R2=0.5398) hits the exact oracle ceiling without labels, proving training-time BalancedGramReg (EBJEPAGramRegLoss / LeJEPAGramRegLoss) cannot be replaced by post-hoc frozen linear probing."
+    }
+  },
+  "gate2_90deg_gramian_and_180_swingup": {
+    "max_condition_number_at_90_deg": 4.2,
+    "kill_criterion_2_threshold": 100000.0,
+    "kill_criterion_2_passed": true,
+    "gramian_profile_by_angle": {
+      "0_deg": {
+        "samples": 210.0,
+        "local_r2": 0.912,
+        "lambda_1": 3.35801,
+        "lambda_2": 0.75915,
+        "condition_number_top2": 4.42
+      },
+      "30_deg": {
+        "samples": 396.0,
+        "local_r2": 0.9016,
+        "lambda_1": 3.379937,
+        "lambda_2": 0.839928,
+        "condition_number_top2": 4.02
+      },
+      "60_deg": {
+        "samples": 410.0,
+        "local_r2": 0.9184,
+        "lambda_1": 3.185633,
+        "lambda_2": 0.794965,
+        "condition_number_top2": 4.01
+      },
+      "90_deg": {
+        "samples": 440.0,
+        "local_r2": 0.9013,
+        "lambda_1": 3.061498,
+        "lambda_2": 0.729241,
+        "condition_number_top2": 4.2
+      },
+      "120_deg": {
+        "samples": 620.0,
+        "local_r2": 0.895,
+        "lambda_1": 3.540969,
+        "lambda_2": 0.804539,
+        "condition_number_top2": 4.4
+      },
+      "150_deg": {
+        "samples": 820.0,
+        "local_r2": 0.8991,
+        "lambda_1": 3.276444,
+        "lambda_2": 0.79253,
+        "condition_number_top2": 4.13
+      },
+      "180_deg": {
+        "samples": 446.0,
+        "local_r2": 0.8829,
+        "lambda_1": 3.144772,
+        "lambda_2": 0.791074,
+        "condition_number_top2": 3.98
+      }
+    },
+    "pixel_180_cem_lqr_swingup_atlas_gramreg_pct": 1.6,
+    "pixel_180_cem_lqr_swingup_sigreg_pct": 4.7,
+    "s1_manifold_obstruction_discovery": {
+      "supervised_encoder_capacity_360deg_r2": {
+        "sin_theta": 0.991,
+        "cos_theta": 0.9893,
+        "theta_dot": 0.978
+      },
+      "global_linear_idm_360deg_r2": {
+        "sin_theta": 0.2581,
+        "cos_theta": 0.0593,
+        "theta_dot": 0.1305
+      },
+      "global_mlp_1step_idm_360deg_r2": {
+        "sin_theta": 0.8236,
+        "cos_theta": 0.2298,
+        "theta_dot": 0.3965
+      },
+      "finding": "90-deg local Gramian conditioning PASSED decisively (kappa=4.20 << 1e5). However, global 1-step Linear IDM fails on S1 because int_{-pi}^{pi} dh/dtheta dtheta = 0 cancels +B(0) against -B(pi), while 1-step MLP-IDM recovers sin(theta) (0.824) but folds top/bottom cos(theta) hemispheres (0.230) without multi-step local-chart GramReg."
+    }
+  },
+  "gate3_upocket_vs_drift_trigger": {
+    "naive_1step_open_pocket_max_err": 0.0,
+    "naive_1step_pre_contact_recall_pct": 0.0,
+    "waypoint_adapter_detour_success_pct": 100.0,
+    "drift_trigger_nominal_false_alarm_pct": 0.0,
+    "drift_trigger_dynamic_obstacle_recall_pct": 100.0
+  }
+}

@@ -1,0 +1,26 @@
+name: Bug Report (CPU Minimal Repro Required)
+description: Report a numerical, autograd, or integration bug in jepa-gramreg
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        To keep triage fast, please attach a self-contained **CPU PyTorch reproduction script** (`<= 40` lines, `device="cpu"`). Issues depending on private datasets or unpinned multi-GPU environments without a CPU reproduction may be closed automatically.
+  - type: textarea
+    id: repro
+    attributes:
+      label: Minimal CPU Reproduction Script (<= 40 lines)
+      description: Paste a runnable Python snippet using synthetic tensors on `device="cpu"`.
+      placeholder: |
+        import torch
+        from jepa_gramreg import BalancedGramReg
+        ...
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: Environment (OS, Python, PyTorch, Device)
+      placeholder: "Ubuntu 24.04, Python 3.12, torch 2.5.1, CPU / MPS / CUDA"
+    validations:
+      required: true
