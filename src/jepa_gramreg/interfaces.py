@@ -79,12 +79,15 @@ class AsymmetricQuasimetricHead(nn.Module):
 
 @dataclass(frozen=True)
 class DriftDecision:
-    """Outcome of a cached-plan trajectory drift check."""
+    """Outcome of a cached-plan trajectory drift check with encoder-vs-predictor diagnosis."""
 
     should_replan: bool
     discrepancy: float
     threshold: float
     reason: str
+    encoder_shift_score: float = 0.0
+    predictor_shift_score: float = 0.0
+    dominant_cause: str = "nominal"
 
 
 @runtime_checkable
@@ -113,6 +116,8 @@ class BlockSumRoundTripDriftTrigger(nn.Module):
         block_size: int = 4,
         hidden_dim: int = 64,
         threshold: float = 0.50,
+        encoder_ood_sigma: float = 3.5,
+        trigger_on_encoder_shift: bool = True,
     ) -> None:
         super().__init__()
         if block_size < 1:
@@ -121,11 +126,36 @@ class BlockSumRoundTripDriftTrigger(nn.Module):
         self.action_dim = action_dim
         self.block_size = block_size
         self.threshold = float(threshold)
+        self.encoder_ood_sigma = float(encoder_ood_sigma)
+        self.trigger_on_encoder_shift = bool(trigger_on_encoder_shift)
         self.net = nn.Sequential(
             nn.Linear(2 * latent_dim, hidden_dim),
             nn.SiLU(),
             nn.Linear(hidden_dim, action_dim),
         )
+        self.register_buffer("_ref_mean", torch.zeros(1, latent_dim))
+        self.register_buffer("_ref_std", torch.ones(1, latent_dim))
+        self.register_buffer("_ref_calibrated", torch.tensor(False))
+
+    @torch.no_grad()
+    def calibrate_reference(self, z_ref: Tensor) -> None:
+        """Calibrate nominal latent manifold statistics to separate encoder vs. predictor shifts."""
+        if z_ref.ndim != 2 or z_ref.shape[1] != self.latent_dim or z_ref.shape[0] < 4:
+            raise ValueError(f"Expected z_ref [N>=4, {self.latent_dim}], got {tuple(z_ref.shape)}.")
+        zf = z_ref.detach().to(dtype=torch.float32)
+        self._ref_mean.copy_(zf.mean(dim=0, keepdim=True))
+        self._ref_std.copy_(torch.clamp(zf.std(dim=0, keepdim=True, unbiased=False), min=1.0e-4))
+        self._ref_calibrated.fill_(True)
+
+    def _compute_encoder_shift_score(self, z_window: Tensor) -> float:
+        if not bool(self._ref_calibrated.item()):
+            return 0.0
+        mu = self._ref_mean.to(device=z_window.device, dtype=torch.float32)
+        sd = self._ref_std.to(device=z_window.device, dtype=torch.float32)
+        z_norm = (z_window.to(dtype=torch.float32) - mu) / sd
+        # RMS standardized radial deviation (`~1.0` nominal, `> encoder_ood_sigma` under OOD color/visual shift)
+        rms_z = float(torch.sqrt(torch.mean(z_norm * z_norm)).item())
+        return rms_z / max(self.encoder_ood_sigma, 1.0e-6)
 
     def predict_action_sum(self, z_start: Tensor, z_end: Tensor) -> Tensor:
         feats = torch.cat([z_start, z_end - z_start], dim=-1)
@@ -147,19 +177,51 @@ class BlockSumRoundTripDriftTrigger(nn.Module):
                 discrepancy=0.0,
                 threshold=self.threshold,
                 reason="insufficient_block_history",
+                encoder_shift_score=0.0,
+                predictor_shift_score=0.0,
+                dominant_cause="nominal",
             )
-        z_start = z_seq[-(self.block_size + 1)].unsqueeze(0)
-        z_end = z_seq[-1].unsqueeze(0)
+        z_window = z_seq[-(self.block_size + 1) :]
+        z_start = z_window[0].unsqueeze(0)
+        z_end = z_window[-1].unsqueeze(0)
         recent_actions = a_block[-self.block_size :]
         actual_sum = recent_actions.sum(dim=0, keepdim=True)
         pred_sum = self.predict_action_sum(z_start, z_end)
         disc = float(torch.linalg.norm(actual_sum - pred_sum, dim=-1).item())
-        triggered = disc > self.threshold
+
+        pred_score = disc / max(self.threshold, 1.0e-6)
+        enc_score = self._compute_encoder_shift_score(z_window)
+
+        pred_triggered = disc > self.threshold
+        enc_triggered = self.trigger_on_encoder_shift and (enc_score > 1.0)
+        triggered = pred_triggered or enc_triggered
+
+        if enc_score > 1.0 and pred_score > 1.0:
+            cause = "joint_shift"
+        elif enc_score > 1.0:
+            cause = "encoder_shift"
+        elif pred_triggered:
+            cause = "predictor_shift"
+        else:
+            cause = "nominal"
+
+        if not triggered:
+            reason = "nominal_tracking"
+        elif pred_triggered and not (enc_score > 1.0):
+            reason = "block_sum_drift_exceeded"
+        elif (enc_score > 1.0) and not pred_triggered:
+            reason = "encoder_manifold_shift_exceeded"
+        else:
+            reason = "joint_encoder_and_predictor_shift"
+
         return DriftDecision(
             should_replan=triggered,
             discrepancy=disc,
             threshold=self.threshold,
-            reason="block_sum_drift_exceeded" if triggered else "nominal_tracking",
+            reason=reason,
+            encoder_shift_score=enc_score,
+            predictor_shift_score=pred_score,
+            dominant_cause=cause,
         )
 
 

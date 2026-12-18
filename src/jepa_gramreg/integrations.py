@@ -272,3 +272,202 @@ class NullspaceGramianAdapter(nn.Module):
             "riccati_residual": ric.rel_residual,
             "kept_rank": float(k_keep),
         }
+
+
+class SpatialSoftmaxPool2d(nn.Module):
+    """Sub-patch coordinate-preserving readout (`[expected_x, expected_y, mean_act]` per channel).
+
+    Breaks the `1x1 avgpool` Data Processing Inequality ceiling (`R^2 = 0.506`) on thin-rod and
+    small-object control (`LeWAM`, arXiv:2610.12818; `Dense-LeJEPA` collapse fix) by extracting
+    continuous 2D spatial expectation coordinates in `[-1, 1]^2` alongside channel activations.
+    """
+
+    def __init__(self, temperature: float = 0.15) -> None:
+        super().__init__()
+        if temperature <= 0.0:
+            raise ValueError("temperature must be > 0.")
+        self.temperature = float(temperature)
+
+    def forward(self, feat_map: Tensor, *, grid_hw: tuple[int, int] | None = None) -> Tensor:
+        """Accepts `[B, C, H, W]` feature maps or `[B, N_patches, C]` ViT patch tokens."""
+        if feat_map.ndim == 3:
+            bsz, n_tok, channels = feat_map.shape
+            if grid_hw is None:
+                side = int(round(n_tok ** 0.5))
+                if side * side != n_tok:
+                    raise ValueError(f"Pass grid_hw=(H, W) explicitly for non-square token count N={n_tok}.")
+                h_sz, w_sz = side, side
+            else:
+                h_sz, w_sz = grid_hw
+            fmap = feat_map.transpose(1, 2).reshape(bsz, channels, h_sz, w_sz)
+        elif feat_map.ndim == 4:
+            bsz, channels, h_sz, w_sz = feat_map.shape
+            fmap = feat_map
+        else:
+            raise ValueError(f"Expected 3D [B, N, C] or 4D [B, C, H, W], got {tuple(feat_map.shape)}.")
+
+        orig_dtype = fmap.dtype
+        f32 = fmap.to(dtype=torch.float32)
+        flat = f32.reshape(bsz, channels, h_sz * w_sz)
+        # Per-channel spatial standardization across (H * W) makes keypoint attention invariant to
+        # global contrast and brightness shifts (`c * I + b`) while keeping peak-to-mean salience.
+        sp_mean = flat.mean(dim=-1, keepdim=True)
+        sp_std = torch.sqrt(flat.var(dim=-1, unbiased=False, keepdim=True) + 1.0e-5)
+        flat_norm = (flat - sp_mean) / sp_std
+        attn = F.softmax(flat_norm / self.temperature, dim=-1)
+
+        ys = torch.linspace(-1.0, 1.0, steps=h_sz, device=fmap.device, dtype=torch.float32)
+        xs = torch.linspace(-1.0, 1.0, steps=w_sz, device=fmap.device, dtype=torch.float32)
+        grid_y, grid_x = torch.meshgrid(ys, xs, indexing="ij")
+        coords_x = grid_x.reshape(1, 1, h_sz * w_sz)
+        coords_y = grid_y.reshape(1, 1, h_sz * w_sz)
+
+        exp_x = torch.sum(attn * coords_x, dim=-1)
+        exp_y = torch.sum(attn * coords_y, dim=-1)
+        peak_salience = flat_norm.amax(dim=-1) * 0.25
+        pooled = torch.cat([exp_x, exp_y, peak_salience], dim=-1)
+        return pooled.to(dtype=orig_dtype if orig_dtype.is_floating_point else torch.float32)
+
+
+def visible_masked_patch_loss(
+    student_tokens: Tensor,
+    teacher_tokens: Tensor,
+    masked_patch_bool: Tensor,
+    *,
+    context_weight: float = 0.50,
+    patch_weights: Tensor | None = None,
+) -> tuple[Tensor, dict[str, float]]:
+    """Visible + masked patch latent anchoring (`360-JEPA`, arXiv:2612.22573) with single-GPU scaling.
+
+    Supervises BOTH masked tokens (`masked_patch_bool == True`) and already-visible context tokens
+    (`~masked_patch_bool`, weighted by `context_weight = 0.50`) against normalized detached teacher
+    tokens. Prevents pretrained ViT representations (`DINOv3` / `V-JEPA 2.1`) from drifting during
+    low-LR (`2e-6`) adaptation without requiring 8-GPU `world / 8` distributed scaling.
+    """
+    if student_tokens.shape != teacher_tokens.shape or student_tokens.ndim != 3:
+        raise ValueError("student_tokens and teacher_tokens must have matching shape [B, N, D].")
+    bsz, n_tok, _ = student_tokens.shape
+    mask = masked_patch_bool.to(device=student_tokens.device, dtype=torch.bool)
+    if mask.ndim == 1:
+        mask = mask.unsqueeze(0).expand(bsz, n_tok)
+    if mask.shape != (bsz, n_tok):
+        raise ValueError(f"Expected masked_patch_bool [{bsz}, {n_tok}], got {tuple(mask.shape)}.")
+
+    target = F.layer_norm(teacher_tokens.detach().to(dtype=torch.float32), (teacher_tokens.shape[-1],))
+    pred = F.layer_norm(student_tokens.to(dtype=torch.float32), (student_tokens.shape[-1],))
+    token_err = F.l1_loss(pred, target, reduction="none").mean(dim=-1)  # [B, N]
+
+    if patch_weights is not None:
+        w = patch_weights.to(device=student_tokens.device, dtype=torch.float32)
+        if w.ndim == 1:
+            w = w.unsqueeze(0).expand(bsz, n_tok)
+    else:
+        w = torch.ones_like(token_err)
+
+    w_masked = w * mask.to(dtype=torch.float32)
+    w_visible = w * (~mask).to(dtype=torch.float32)
+
+    loss_masked = torch.sum(token_err * w_masked) / torch.clamp(torch.sum(w_masked), min=1.0e-6)
+    loss_visible = torch.sum(token_err * w_visible) / torch.clamp(torch.sum(w_visible), min=1.0e-6)
+    total = loss_masked + float(context_weight) * loss_visible
+    out_dtype = student_tokens.dtype if student_tokens.dtype.is_floating_point else torch.float32
+    return total.to(dtype=out_dtype), {
+        "loss/patch_total": float(total.detach().item()),
+        "loss/patch_masked": float(loss_masked.detach().item()),
+        "loss/patch_visible": float(loss_visible.detach().item()),
+    }
+
+
+class PretrainedViTGramRegAdapter(nn.Module):
+    """Zero-inference-overhead pretrained ViT (`DINOv3` / `V-JEPA 2.1`) control micro-adapter.
+
+    Combines:
+      1. `SpatialSoftmaxPool2d` + `LayerNorm` projector (preserving sub-patch thin-rod geometry and
+         avoiding temporal `BatchNorm1d` leakage).
+      2. Optional training-time `visible_masked_patch_loss` (`context_weight=0.50`) + ultra-low
+         backbone LR (`encoder_lr=2e-6`) so pretrained patch backbones adapt in `<30 min` on one GPU.
+      3. At deployment (`forward`), both the EMA teacher and token predictor are omitted for zero
+         extra backbone FLOPs.
+    """
+
+    def __init__(
+        self,
+        token_dim: int,
+        latent_dim: int,
+        *,
+        spatial_channels: int | None = None,
+        grid_hw: tuple[int, int] | None = None,
+        softmax_temp: float = 0.15,
+        context_weight: float = 0.50,
+    ) -> None:
+        super().__init__()
+        self.token_dim = token_dim
+        self.latent_dim = latent_dim
+        sp_ch = spatial_channels if spatial_channels is not None else max(16, min(token_dim, 4 * latent_dim))
+        self.spatial_channels = sp_ch
+        self.grid_hw = grid_hw
+        self.context_weight = float(context_weight)
+        # Trainable 1x1 token-space keypoint filter BEFORE SpatialSoftmax rotates pretrained ViT
+        # patch embeddings toward controllable objects/keypoints prior to spatial argmax pooling.
+        self.token_filter = nn.Sequential(
+            nn.LayerNorm(token_dim),
+            nn.Linear(token_dim, sp_ch),
+        )
+        self.spatial_pool = SpatialSoftmaxPool2d(temperature=softmax_temp)
+        self.projector = nn.Sequential(
+            nn.LayerNorm(3 * sp_ch),
+            nn.Linear(3 * sp_ch, 2 * latent_dim),
+            nn.SiLU(),
+            nn.Linear(2 * latent_dim, latent_dim),
+        )
+        self.token_predictor = nn.Sequential(
+            nn.LayerNorm(token_dim),
+            nn.Linear(token_dim, token_dim),
+            nn.SiLU(),
+            nn.Linear(token_dim, token_dim),
+        )
+
+    def encode_pre_projector(self, patch_tokens: Tensor) -> Tensor:
+        """Extract BN-free spatial-keypoint coordinates + activations `H_t` `[B, 3 * spatial_channels]`."""
+        keypoint_maps = self.token_filter(patch_tokens)
+        return self.spatial_pool(keypoint_maps, grid_hw=self.grid_hw)
+
+    def forward(self, patch_tokens: Tensor) -> Tensor:
+        """Zero-overhead inference path: maps patch tokens `[B, N, D_tok]` -> control latent `Z_t`."""
+        h_t = self.encode_pre_projector(patch_tokens)
+        return self.projector(h_t)
+
+    def compute_patch_anchor_loss(
+        self,
+        student_tokens: Tensor,
+        teacher_tokens: Tensor,
+        masked_patch_bool: Tensor,
+        *,
+        patch_weights: Tensor | None = None,
+    ) -> tuple[Tensor, dict[str, float]]:
+        pred_tokens = self.token_predictor(student_tokens)
+        return visible_masked_patch_loss(
+            pred_tokens,
+            teacher_tokens,
+            masked_patch_bool,
+            context_weight=self.context_weight,
+            patch_weights=patch_weights,
+        )
+
+    def parameter_groups(
+        self,
+        backbone: nn.Module,
+        *,
+        encoder_lr: float = 2.0e-6,
+        adapter_lr: float = 3.0e-4,
+        weight_decay: float = 1.0e-4,
+    ) -> list[dict[str, object]]:
+        """Return AdamW parameter groups (`2e-6` backbone micro-LR vs. `3e-4` adapter LR)."""
+        enc_params = [p for p in backbone.parameters() if p.requires_grad]
+        head_params = [p for p in self.parameters() if p.requires_grad]
+        groups: list[dict[str, object]] = []
+        if enc_params:
+            groups.append({"params": enc_params, "lr": float(encoder_lr), "weight_decay": float(weight_decay)})
+        if head_params:
+            groups.append({"params": head_params, "lr": float(adapter_lr), "weight_decay": float(weight_decay)})
+        return groups

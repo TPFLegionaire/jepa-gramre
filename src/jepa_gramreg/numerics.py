@@ -171,6 +171,118 @@ def effective_rank(embeddings: Tensor) -> float:
         return float(torch.exp(entropy).item())
 
 
+@dataclass(frozen=True)
+class ActionExcitationDiagnostics:
+    """Telemetry for offline dataset action excitation (`A^2-JEPA`, arXiv:2612.28528)."""
+
+    total_action_var: float
+    conditional_action_var: float
+    excitation_ratio: float
+    is_action_starved: bool
+
+
+def conditional_action_variance_diagnostic(
+    z_t: Tensor,
+    a_t: Tensor,
+    *,
+    ridge: float = 1.0e-3,
+    starvation_threshold: float = 0.10,
+) -> ActionExcitationDiagnostics:
+    """Measure conditional action variance `tr(Cov(a_t - E[a_t | z_t]))` in float64.
+
+    Detects deterministic expert-policy collinearity (`a_t ~ pi_E(s_t)`), where low conditional
+    action excitation (`excitation_ratio < 0.10`) starves `B_z` unless perturbed or orthogonalized.
+    """
+    if z_t.ndim != 2 or a_t.ndim != 2 or z_t.shape[0] != a_t.shape[0]:
+        raise ValueError("Expected 2D tensors z_t [B, D] and a_t [B, m] with matching batch size.")
+    n_b, dim = z_t.shape
+    if n_b < 3:
+        return ActionExcitationDiagnostics(0.0, 0.0, 1.0, False)
+
+    with torch.no_grad(), no_tf32_float64_context():
+        z64 = z_t.detach().to(dtype=torch.float64)
+        a64 = a_t.detach().to(dtype=torch.float64)
+        zc = z64 - z64.mean(dim=0, keepdim=True)
+        ac = a64 - a64.mean(dim=0, keepdim=True)
+
+        tot_var = float((torch.sum(ac * ac) / float(n_b - 1)).item())
+        if tot_var <= 1.0e-15:
+            return ActionExcitationDiagnostics(0.0, 0.0, 0.0, True)
+
+        gram = (zc.T @ zc) / float(n_b) + torch.eye(dim, device=z64.device, dtype=torch.float64) * float(ridge)
+        weights = torch.linalg.solve(gram, (zc.T @ ac) / float(n_b))
+        resid = ac - zc @ weights
+        cond_var = float((torch.sum(resid * resid) / float(n_b - 1)).clamp(min=0.0).item())
+        ratio = float(min(1.0, max(0.0, cond_var / max(tot_var, 1.0e-15))))
+        return ActionExcitationDiagnostics(
+            total_action_var=tot_var,
+            conditional_action_var=cond_var,
+            excitation_ratio=ratio,
+            is_action_starved=bool(ratio < float(starvation_threshold)),
+        )
+
+
+def temporal_variance_fraction(z_seq: Tensor) -> float:
+    """Compute `R_temporal = E_B[Var_T(z)] / Var_{B,T}(z)` (`E2EWAM`, arXiv:2611.41351).
+
+    Values near `0` indicate a Slow-Feature Shortcut (static background dominance across frames),
+    whereas positive values confirm intra-episode temporal variation.
+    """
+    if z_seq.ndim == 2:
+        z_seq = z_seq.unsqueeze(0)
+    if z_seq.ndim != 3:
+        raise ValueError(f"Expected z_seq [B, T, D] or [T, D], got shape {tuple(z_seq.shape)}.")
+    if z_seq.shape[1] < 2:
+        return 0.0
+    with torch.no_grad(), no_tf32_float64_context():
+        z64 = z_seq.detach().to(dtype=torch.float64)
+        within_var = torch.mean(torch.var(z64, dim=1, unbiased=False))
+        flat = z64.reshape(-1, z64.shape[-1])
+        total_var = torch.mean(torch.var(flat, dim=0, unbiased=False))
+        if float(total_var.item()) <= 1.0e-15:
+            return 0.0
+        return float((within_var / total_var).clamp(0.0, 1.0).item())
+
+
+def bn_free_logdet_capacity(
+    embeddings: Tensor,
+    *,
+    alpha: float = 4.0,
+    min_shrinkage: float = 1.0e-3,
+) -> tuple[Tensor, Tensor]:
+    """BatchNorm-free, `D(0)`-cache-free log-det excitation supply & Hadamard decorrelation.
+
+    Eliminates both projector `BatchNorm1d` temporal leakage (`SADL` Issue #8) and batch-shape-stale
+    `D(0)` caching (`SADL` Issue #9) via SPD `I + alpha * Cov_LW(H)`:
+      - `supply_k`: `(1 / (D * log(1 + alpha))) * log det(I + alpha * Cov_LW(H))`, strictly `0` at
+        zero-collapse (`Cov -> 0`) and `1.0` at unit isotropic covariance (`Cov = I`).
+      - `decorr_loss`: `(1 / (2*D)) * (sum_i log(1 + alpha * Cov_ii) - log det(I + alpha * Cov)) >= 0`
+        by Hadamard's inequality, vanishing iff `Cov_LW(H)` is orthogonal/diagonal.
+    """
+    if alpha <= 0.0:
+        raise ValueError("alpha must be > 0.")
+    orig_dtype = embeddings.dtype
+    out_dtype = orig_dtype if orig_dtype.is_floating_point else torch.float32
+
+    with no_tf32_float64_context():
+        cov_lw, _ = ledoit_wolf_covariance(embeddings, min_shrinkage=min_shrinkage)
+        dim = cov_lw.shape[0]
+        eye = torch.eye(dim, device=cov_lw.device, dtype=torch.float64)
+        mat = eye + float(alpha) * cov_lw
+        mat = 0.5 * (mat + mat.T)
+        sign, logabsdet = torch.linalg.slogdet(mat)
+        # SPD matrix `I + alpha * cov_lw` has eigenvalues >= 1, so sign == +1 and logabsdet >= 0
+        safe_logdet = torch.where(sign > 0, logabsdet, torch.zeros_like(logabsdet))
+        denom = float(dim) * float(torch.log1p(torch.tensor(float(alpha), dtype=torch.float64)).item())
+        supply_k = safe_logdet / max(denom, 1.0e-12)
+
+        diag_entries = torch.clamp(torch.diagonal(cov_lw), min=0.0)
+        sum_log_diag = torch.sum(torch.log1p(float(alpha) * diag_entries))
+        decorr = torch.clamp(0.5 * (sum_log_diag - safe_logdet) / float(dim), min=0.0)
+
+    return supply_k.to(dtype=out_dtype), decorr.to(dtype=out_dtype)
+
+
 def estimate_linear_dynamics_ridge(
     z_t: Tensor,
     a_t: Tensor,

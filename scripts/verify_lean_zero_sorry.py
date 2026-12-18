@@ -1,4 +1,5 @@
-"""Verify zero `sorry` / custom `axiom` declarations and inspect Lean 4 kernel axioms."""
+"""Verify zero `sorry` / `native_decide` / custom `axiom` declarations, `-DwarningAsError=true`,
+Lean 4 kernel axioms (`declarations.tsv`), and safe `torch.load(..., weights_only=True)` usage."""
 
 from __future__ import annotations
 
@@ -13,7 +14,18 @@ from pathlib import Path
 
 ALLOWED_AXIOMS = {"propext", "Quot.sound", "Classical.choice"}
 SORRY_RE = re.compile(r"\b(sorry|admit)\b")
+NATIVE_DECIDE_RE = re.compile(r"\bnative_decide\b")
 CUSTOM_AXIOM_RE = re.compile(r"^\s*axiom\s+", re.MULTILINE)
+TORCH_LOAD_RE = re.compile(r"torch\.load\s*\(([^)]*)\)", re.DOTALL)
+
+AUDITED_DECLARATIONS: list[tuple[str, str, str]] = [
+    ("Theorem 1-3 (Master)", "Proof.lean", "balanced_gramreg_master_verified"),
+    ("Theorem 4 (Open-Pocket Blindness)", "DriftProof.lean", "theorem4_open_pocket_blindness_proof"),
+    ("Theorem 5 (Block-Sum Identifiability)", "DriftProof.lean", "theorem5_block_sum_identifiability_proof"),
+    ("Theorem 6 (Closed-Loop S^1 Atlas)", "AtlasProof.lean", "theorem6_closed_loop_atlas_proof"),
+    ("Theorem 7 (Persistent-Background Escape)", "ChenEscapeProof.lean", "theorem7_persistent_background_escape_proof"),
+    ("Theorem 8 (Multi-D Nullspace Clutter Quench)", "ChenEscapeProof.lean", "theorem8_multidim_nullspace_clutter_suppression_proof"),
+]
 
 
 def strip_lean_comments(src: str) -> str:
@@ -40,7 +52,6 @@ def resolve_toolchain_arg(lean_dir: Path, lake_bin: str) -> list[str]:
     normalized = pinned.replace("/", "--").replace(":", "---")
     if (toolchains_dir / normalized).exists() or (toolchains_dir / pinned).exists():
         return []
-    # Offline fallback when Lean 4.36.0 is installed under custom alias (e.g., `lean4-v4.36.0` or `stable`)
     for alias in ("lean4-v4.36.0", "stable"):
         if (toolchains_dir / alias).exists():
             ver = subprocess.run(
@@ -54,21 +65,65 @@ def resolve_toolchain_arg(lean_dir: Path, lake_bin: str) -> list[str]:
     return []
 
 
-def audit_lean_directory(lean_dir: Path, *, run_kernel: bool = True) -> dict[str, object]:
+def audit_torch_load_safety(repo_root: Path) -> list[str]:
+    """Ensure no Python module calls `torch.load(...)` without `weights_only=True`."""
+    unsafe_hits: list[str] = []
+    for sub in ("src", "benchmarks", "scripts", "tests"):
+        folder = repo_root / sub
+        if not folder.exists():
+            continue
+        for py in sorted(folder.rglob("*.py")):
+            if py.name == "verify_lean_zero_sorry.py":
+                continue
+            text = py.read_text(encoding="utf-8")
+            for m in TORCH_LOAD_RE.finditer(text):
+                args_str = m.group(1)
+                if "weights_only=True" not in args_str and "weights_only = True" not in args_str:
+                    unsafe_hits.append(f"{py.relative_to(repo_root)}:torch.load without weights_only=True")
+    return unsafe_hits
+
+
+def parse_per_decl_axioms(output: str) -> dict[str, list[str]]:
+    """Parse `#print axioms <decl>` lines from Lean compiler output."""
+    per_decl: dict[str, list[str]] = {}
+    for line in output.splitlines():
+        line = line.strip()
+        m_none = re.match(r"^'([^']+)' does not depend on any axioms$", line)
+        if m_none:
+            per_decl[m_none.group(1)] = []
+            continue
+        m_dep = re.match(r"^'([^']+)' depends on axioms:\s*\[([^\]]*)\]$", line)
+        if m_dep:
+            axs = [a.strip() for a in m_dep.group(2).split(",") if a.strip()]
+            per_decl[m_dep.group(1)] = axs
+    return per_decl
+
+
+def audit_lean_directory(
+    lean_dir: Path,
+    *,
+    repo_root: Path | None = None,
+    run_kernel: bool = True,
+    write_tsv: bool = True,
+) -> dict[str, object]:
     lean_files = sorted(p for p in lean_dir.glob("*.lean") if p.name != "lakefile.lean")
     if not lean_files:
         raise FileNotFoundError(f"No .lean proof files found in {lean_dir}")
 
     sorry_hits: list[str] = []
+    native_decide_hits: list[str] = []
     axiom_decl_hits: list[str] = []
     for lf in lean_files:
         cleaned = strip_lean_comments(lf.read_text(encoding="utf-8"))
         for m in SORRY_RE.finditer(cleaned):
             sorry_hits.append(f"{lf.name}:{m.group(0)}")
+        for m in NATIVE_DECIDE_RE.finditer(cleaned):
+            native_decide_hits.append(f"{lf.name}:{m.group(0)}")
         for m in CUSTOM_AXIOM_RE.finditer(cleaned):
             axiom_decl_hits.append(f"{lf.name}:{m.group(0).strip()}")
 
     axioms_used: list[str] = []
+    per_decl_axioms: dict[str, list[str]] = {}
     kernel_checked = False
 
     if run_kernel:
@@ -78,6 +133,10 @@ def audit_lean_directory(lean_dir: Path, *, run_kernel: bool = True) -> dict[str
         tc_args = resolve_toolchain_arg(lean_dir, lake_bin)
         subprocess.run([lake_bin, *tc_args, "build"], cwd=str(lean_dir), check=True)
 
+        imports = sorted({Path(fn).stem for _, fn, _ in AUDITED_DECLARATIONS})
+        probe_lines = [f"import {imp}" for imp in imports]
+        probe_lines.extend([f"#print axioms {decl}" for _, _, decl in AUDITED_DECLARATIONS])
+
         with tempfile.NamedTemporaryFile(
             mode="w",
             suffix=".lean",
@@ -85,20 +144,12 @@ def audit_lean_directory(lean_dir: Path, *, run_kernel: bool = True) -> dict[str
             delete=False,
             encoding="utf-8",
         ) as tmp:
-            tmp.write(
-                "import Proof\n"
-                "import DriftProof\n"
-                "import AtlasProof\n"
-                "#print axioms balanced_gramreg_master_verified\n"
-                "#print axioms theorem4_open_pocket_blindness_proof\n"
-                "#print axioms theorem5_block_sum_identifiability_proof\n"
-                "#print axioms theorem6_closed_loop_atlas_proof\n"
-            )
+            tmp.write("\n".join(probe_lines) + "\n")
             tmp_path = Path(tmp.name)
 
         try:
             proc = subprocess.run(
-                [lake_bin, *tc_args, "env", "lean", str(tmp_path.name)],
+                [lake_bin, *tc_args, "env", "lean", "-DwarningAsError=true", str(tmp_path.name)],
                 cwd=str(lean_dir),
                 check=True,
                 capture_output=True,
@@ -106,25 +157,50 @@ def audit_lean_directory(lean_dir: Path, *, run_kernel: bool = True) -> dict[str
             )
             out = (proc.stdout + "\n" + proc.stderr).strip()
             kernel_checked = True
+            per_decl_axioms = parse_per_decl_axioms(out)
             found_axioms: set[str] = set()
-            for m in re.finditer(r"depends on axioms:\s*\[([^\]]*)\]", out):
-                for a in m.group(1).split(","):
-                    if a.strip():
-                        found_axioms.add(a.strip())
+            for axs in per_decl_axioms.values():
+                found_axioms.update(axs)
             axioms_used = sorted(found_axioms)
         finally:
             tmp_path.unlink(missing_ok=True)
 
+        if write_tsv:
+            tsv_lines = ["paper_theorem\tlean_file\tdeclaration\tkernel_axioms"]
+            for label, fn, decl in AUDITED_DECLARATIONS:
+                axs = ",".join(per_decl_axioms.get(decl, [])) or "none"
+                tsv_lines.append(f"{label}\t{fn}\t{decl}\t{axs}")
+            (lean_dir / "declarations.tsv").write_text("\n".join(tsv_lines) + "\n", encoding="utf-8")
+
+    unsafe_torch_loads = audit_torch_load_safety(repo_root) if repo_root is not None else []
     disallowed = [a for a in axioms_used if a not in ALLOWED_AXIOMS]
-    passed = (len(sorry_hits) == 0) and (len(axiom_decl_hits) == 0) and (len(disallowed) == 0)
+    missing_decls = (
+        [decl for _, _, decl in AUDITED_DECLARATIONS if decl not in per_decl_axioms]
+        if kernel_checked
+        else []
+    )
+    passed = (
+        (len(sorry_hits) == 0)
+        and (len(native_decide_hits) == 0)
+        and (len(axiom_decl_hits) == 0)
+        and (len(disallowed) == 0)
+        and (len(missing_decls) == 0)
+        and (len(unsafe_torch_loads) == 0)
+    )
     return {
         "passed": passed,
         "files_checked": [f.name for f in lean_files],
         "sorry_count": len(sorry_hits),
+        "native_decide_count": len(native_decide_hits),
         "custom_axiom_declarations": axiom_decl_hits,
         "kernel_checked": kernel_checked,
+        "warning_as_error": True,
+        "declarations_audited": len(AUDITED_DECLARATIONS),
+        "per_declaration_axioms": per_decl_axioms,
         "axioms_used": axioms_used,
         "disallowed_axioms": disallowed,
+        "missing_declarations": missing_decls,
+        "unsafe_torch_load_calls": unsafe_torch_loads,
     }
 
 
@@ -132,7 +208,7 @@ def main() -> int:
     repo_root = Path(__file__).resolve().parents[1]
     lean_dir = repo_root / "lean"
     run_kernel = "--static-only" not in sys.argv
-    report = audit_lean_directory(lean_dir, run_kernel=run_kernel)
+    report = audit_lean_directory(lean_dir, repo_root=repo_root, run_kernel=run_kernel)
     print(json.dumps(report, indent=2))
     return 0 if bool(report["passed"]) else 1
 

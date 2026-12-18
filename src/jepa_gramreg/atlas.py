@@ -19,6 +19,7 @@ from torch import Tensor
 
 from jepa_gramreg.gramreg import balanced_gramreg_loss
 from jepa_gramreg.numerics import (
+    bn_free_logdet_capacity,
     effective_rank,
     estimate_linear_dynamics_ridge,
     no_tf32_float64_context,
@@ -38,6 +39,8 @@ class AtlasDiagnostics:
     min_chart_r2: float
     mean_chart_condition_number: float
     global_effective_rank: float
+    loss_supply: float = 0.0
+    backbone_supply_k: float = 0.0
 
 
 def farthest_point_chart_indices(
@@ -86,6 +89,9 @@ class AtlasGramReg(nn.Module):
         temper_alpha: float = 0.25,
         nullspace_weight: float = 0.45,
         global_spread_weight: float = 0.15,
+        supply_weight: float = 0.0,
+        min_supply_floor: float = 0.35,
+        decorr_weight: float = 0.15,
         ridge: float = 1.0e-3,
         force_cpu_eigh: bool = False,
     ) -> None:
@@ -99,6 +105,9 @@ class AtlasGramReg(nn.Module):
         self.temper_alpha = temper_alpha
         self.nullspace_weight = nullspace_weight
         self.global_spread_weight = float(global_spread_weight)
+        self.supply_weight = float(supply_weight)
+        self.min_supply_floor = float(min_supply_floor)
+        self.decorr_weight = float(decorr_weight)
         self.ridge = ridge
         self.force_cpu_eigh = force_cpu_eigh
         self.last_diagnostics: AtlasDiagnostics | None = None
@@ -109,6 +118,7 @@ class AtlasGramReg(nn.Module):
         a_t: Tensor,
         z_next: Tensor,
         *,
+        h_t: Tensor | None = None,
         return_diagnostics: bool = False,
     ) -> Tensor | tuple[Tensor, AtlasDiagnostics]:
         n_samples, dim = z_t.shape
@@ -125,6 +135,7 @@ class AtlasGramReg(nn.Module):
         chart_losses: list[Tensor] = []
         r2_list: list[float] = []
         cond_list: list[float] = []
+        ctrl_ranks: list[int] = []
 
         for idx_c in charts:
             l_c, diag_c = balanced_gramreg_loss(
@@ -139,6 +150,7 @@ class AtlasGramReg(nn.Module):
             )
             chart_losses.append(l_c)
             r2_list.append(diag_c.dynamics_r2)
+            ctrl_ranks.append(diag_c.controllable_rank)
             if diag_c.gramian_condition_number < 1.0e12:
                 cond_list.append(diag_c.gramian_condition_number)
 
@@ -155,7 +167,21 @@ class AtlasGramReg(nn.Module):
         else:
             spread_pen = torch.zeros_like(loss_charts)
 
-        total = loss_charts + self.global_spread_weight * spread_pen
+        # Optional BN-free pre-projector supply coupling (`v0.4.0`): eliminates 2/5 seed rank collapse
+        # on `H` while avoiding BatchNorm temporal leakage and stale D(0) batch-shape bugs.
+        if self.supply_weight > 0.0 and h_t is not None:
+            supply_k, decorr = bn_free_logdet_capacity(h_t)
+            mean_ctrl_rank = sum(ctrl_ranks) / max(len(ctrl_ranks), 1)
+            demand_q = max(self.min_supply_floor, min(1.0, mean_ctrl_rank / float(max(dim, 1))))
+            q_t = torch.tensor(demand_q, device=z_t.device, dtype=torch.float64)
+            hinge = F.relu(torch.log((q_t + 1.0e-2) / (supply_k.to(torch.float64) + 1.0e-2))) ** 2
+            supply_pen = (hinge + self.decorr_weight * decorr.to(torch.float64)).to(dtype=loss_charts.dtype)
+            sup_k_val = float(supply_k.detach().item())
+        else:
+            supply_pen = torch.zeros_like(loss_charts)
+            sup_k_val = 0.0
+
+        total = loss_charts + self.global_spread_weight * spread_pen + self.supply_weight * supply_pen
         diag = AtlasDiagnostics(
             loss_total=float(total.detach().item()),
             loss_chart_gramreg=float(loss_charts.detach().item()),
@@ -165,11 +191,44 @@ class AtlasGramReg(nn.Module):
             min_chart_r2=min(r2_list) if r2_list else 0.0,
             mean_chart_condition_number=(sum(cond_list) / len(cond_list)) if cond_list else float("inf"),
             global_effective_rank=effective_rank(z_t),
+            loss_supply=float(supply_pen.detach().item()),
+            backbone_supply_k=sup_k_val,
         )
         self.last_diagnostics = diag
         if return_diagnostics:
             return total, diag
         return total
+
+
+class GatedResidualPredictor(nn.Module):
+    """Per-channel gated residual dynamics predictor (`z_t + c * f(z_t, a_t)`, arXiv:2611.35007).
+
+    Initializing `c = init_gate` (default `0.10`) anchors early rollouts near smooth continuous-time
+    identity integration rather than scrambling latent geometry at epoch 0.
+    """
+
+    def __init__(
+        self,
+        latent_dim: int,
+        action_dim: int,
+        *,
+        hidden_dim: int = 128,
+        init_gate: float = 0.10,
+    ) -> None:
+        super().__init__()
+        self.net = nn.Sequential(
+            nn.Linear(latent_dim + action_dim, hidden_dim),
+            nn.LayerNorm(hidden_dim),
+            nn.SiLU(),
+            nn.Linear(hidden_dim, hidden_dim),
+            nn.SiLU(),
+            nn.Linear(hidden_dim, latent_dim),
+        )
+        self.gate = nn.Parameter(torch.full((latent_dim,), float(init_gate)))
+
+    def forward(self, z_t: Tensor, a_t: Tensor) -> Tensor:
+        delta = self.net(torch.cat([z_t, a_t], dim=-1))
+        return z_t + self.gate.to(dtype=z_t.dtype) * delta
 
 
 def fit_affine_dynamics_ridge(

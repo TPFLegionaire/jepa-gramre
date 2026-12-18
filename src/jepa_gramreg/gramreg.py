@@ -10,6 +10,7 @@ import torch.nn.functional as F
 from torch import Tensor
 
 from jepa_gramreg.numerics import (
+    bn_free_logdet_capacity,
     compute_gramian_spectrum_fast,
     effective_rank,
     estimate_linear_dynamics_ridge,
@@ -228,3 +229,117 @@ class BalancedGramReg(nn.Module):
         if return_diagnostics:
             return loss, diag
         return loss
+
+
+@dataclass(frozen=True)
+class SupplyCoupledDiagnostics:
+    """Telemetry for BN-free controllable supply-demand coupling (`v0.4.0`)."""
+
+    loss_total: float
+    loss_gramreg: float
+    loss_supply: float
+    loss_decorr: float
+    backbone_supply_k: float
+    controllable_demand_q: float
+    gramreg_diag: GramRegDiagnostics
+
+
+def controllable_supply_coupling_loss(
+    h_t: Tensor,
+    *,
+    controllable_rank: int,
+    latent_dim: int,
+    min_supply_floor: float = 0.35,
+    logdet_alpha: float = 4.0,
+    decorr_weight: float = 0.15,
+    eps: float = 1.0e-2,
+) -> tuple[Tensor, Tensor, float, float]:
+    """BatchNorm-free pre-projector supply penalty coupled strictly to controllable demand.
+
+    Prevents pre-projector backbone `H` rank collapse across seeds (`SADL`, arXiv:2611.21596)
+    without `BatchNorm1d` temporal leakage (Issue #8), without cached `D(0)` shape drift (Issue #9),
+    and without rewarding uncontrollable background features (`arXiv:2612.26987` Theorem 10).
+    """
+    supply_k, decorr_loss = bn_free_logdet_capacity(h_t, alpha=logdet_alpha)
+    ctrl_share = float(controllable_rank) / float(max(latent_dim, 1))
+    demand_q = max(float(min_supply_floor), min(1.0, ctrl_share))
+
+    q_t = torch.tensor(demand_q, device=h_t.device, dtype=torch.float64)
+    k_64 = supply_k.to(dtype=torch.float64)
+    hinge = F.relu(torch.log((q_t + float(eps)) / (k_64 + float(eps)))) ** 2
+    supply_pen = (hinge + float(decorr_weight) * decorr_loss.to(dtype=torch.float64)).to(dtype=supply_k.dtype)
+    return supply_pen, decorr_loss, float(supply_k.detach().item()), demand_q
+
+
+class SupplyCoupledBalancedGramReg(nn.Module):
+    """Couples BN-free pre-projector `H` supply (`SADL`/`J_0`) with `BalancedGramReg` demand on `Z`."""
+
+    def __init__(
+        self,
+        *,
+        horizon: int = 6,
+        temper_alpha: float = 0.25,
+        nullspace_weight: float = 0.40,
+        supply_weight: float = 0.50,
+        min_supply_floor: float = 0.35,
+        logdet_alpha: float = 4.0,
+        decorr_weight: float = 0.15,
+        ridge: float = 1.0e-3,
+        force_cpu_eigh: bool = False,
+    ) -> None:
+        super().__init__()
+        self.gramreg = BalancedGramReg(
+            horizon=horizon,
+            temper_alpha=temper_alpha,
+            nullspace_weight=nullspace_weight,
+            ridge=ridge,
+            force_cpu_eigh=force_cpu_eigh,
+        )
+        self.supply_weight = float(supply_weight)
+        self.min_supply_floor = float(min_supply_floor)
+        self.logdet_alpha = float(logdet_alpha)
+        self.decorr_weight = float(decorr_weight)
+        self.last_diagnostics: SupplyCoupledDiagnostics | None = None
+
+    def forward(
+        self,
+        z_t: Tensor,
+        a_t: Tensor,
+        z_next: Tensor,
+        *,
+        h_t: Tensor | None = None,
+        return_diagnostics: bool = False,
+    ) -> Tensor | tuple[Tensor, SupplyCoupledDiagnostics]:
+        loss_gram, g_diag = self.gramreg(z_t, a_t, z_next, return_diagnostics=True)
+        backbone_feats = h_t if h_t is not None else z_t
+
+        if self.supply_weight > 0.0:
+            loss_sup, loss_dec, sup_k, dem_q = controllable_supply_coupling_loss(
+                backbone_feats,
+                controllable_rank=g_diag.controllable_rank,
+                latent_dim=z_t.shape[1],
+                min_supply_floor=self.min_supply_floor,
+                logdet_alpha=self.logdet_alpha,
+                decorr_weight=self.decorr_weight,
+            )
+            total = loss_gram + self.supply_weight * loss_sup.to(dtype=loss_gram.dtype)
+        else:
+            loss_sup = torch.zeros_like(loss_gram)
+            loss_dec = torch.zeros_like(loss_gram)
+            sup_k = 0.0
+            dem_q = 0.0
+            total = loss_gram
+
+        diag = SupplyCoupledDiagnostics(
+            loss_total=float(total.detach().item()),
+            loss_gramreg=g_diag.loss_total,
+            loss_supply=float(loss_sup.detach().item()),
+            loss_decorr=float(loss_dec.detach().item()),
+            backbone_supply_k=sup_k,
+            controllable_demand_q=dem_q,
+            gramreg_diag=g_diag,
+        )
+        self.last_diagnostics = diag
+        if return_diagnostics:
+            return total, diag
+        return total

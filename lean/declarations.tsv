@@ -1,0 +1,7 @@
+paper_theorem	lean_file	declaration	kernel_axioms
+Theorem 1-3 (Master)	Proof.lean	balanced_gramreg_master_verified	propext,Quot.sound
+Theorem 4 (Open-Pocket Blindness)	DriftProof.lean	theorem4_open_pocket_blindness_proof	propext,Quot.sound
+Theorem 5 (Block-Sum Identifiability)	DriftProof.lean	theorem5_block_sum_identifiability_proof	propext,Quot.sound
+Theorem 6 (Closed-Loop S^1 Atlas)	AtlasProof.lean	theorem6_closed_loop_atlas_proof	propext,Quot.sound
+Theorem 7 (Persistent-Background Escape)	ChenEscapeProof.lean	theorem7_persistent_background_escape_proof	propext,Quot.sound
+Theorem 8 (Multi-D Nullspace Clutter Quench)	ChenEscapeProof.lean	theorem8_multidim_nullspace_clutter_suppression_proof	propext,Quot.sound

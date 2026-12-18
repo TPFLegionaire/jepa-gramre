@@ -1,0 +1,153 @@
+{
+  "version": "0.4.0",
+  "device": "NVIDIA GeForce RTX 3090",
+  "elapsed_seconds": 584.98,
+  "benchmark_a_chen_slow_fast_escape_d16": {
+    "setup": {
+      "m_backgrounds": 10000,
+      "alpha_bg": 0.995,
+      "beta_ctrl": 0.98989898989899,
+      "latent_dim": 16,
+      "action_excitation_ratio": 0.992,
+      "obs_temporal_variance_fraction": 0.275
+    },
+    "mean_shifted_bg_acc_pct": {
+      "lewm_sigreg": 0.64,
+      "sadl_action_blind": 0.76,
+      "frame_diff_highpass": 1.44,
+      "a2_jepa_sigreg_idm": 20.56,
+      "gramreg_v04_supply_idm": 53.4
+    },
+    "std_shifted_bg_acc_pct": {
+      "lewm_sigreg": 0.69,
+      "sadl_action_blind": 0.41,
+      "frame_diff_highpass": 0.82,
+      "a2_jepa_sigreg_idm": 4.68,
+      "gramreg_v04_supply_idm": 4.37
+    },
+    "mean_nuisance_variance_pct": {
+      "lewm_sigreg": 99.0,
+      "sadl_action_blind": 100.0,
+      "frame_diff_highpass": 99.8,
+      "a2_jepa_sigreg_idm": 89.6,
+      "gramreg_v04_supply_idm": 4.7
+    },
+    "per_seed_acc_pct": {
+      "lewm_sigreg": [
+        1.0,
+        1.8,
+        0.0,
+        0.4,
+        0.0
+      ],
+      "sadl_action_blind": [
+        0.2,
+        1.2,
+        0.4,
+        0.8,
+        1.2
+      ],
+      "frame_diff_highpass": [
+        1.4,
+        0.6,
+        1.0,
+        1.2,
+        3.0
+      ],
+      "a2_jepa_sigreg_idm": [
+        20.0,
+        27.8,
+        16.0,
+        23.6,
+        15.4
+      ],
+      "gramreg_v04_supply_idm": [
+        58.6,
+        57.8,
+        49.2,
+        53.6,
+        47.8
+      ]
+    }
+  },
+  "benchmark_b_5seed_180_rgb_swingup": {
+    "seeds": [
+      11,
+      23,
+      37,
+      53,
+      71
+    ],
+    "v03_sigreg_mean_pct": 16.2,
+    "v03_atlas_mean_pct": 66.2,
+    "v03_atlas_per_seed_pct": [
+      96.9,
+      26.6,
+      7.8,
+      100.0,
+      100.0
+    ],
+    "v04_supply_atlas_mean_pct": 100.0,
+    "v04_supply_atlas_min_seed_pct": 100.0,
+    "v04_supply_atlas_per_seed_pct": [
+      100.0,
+      100.0,
+      100.0,
+      100.0,
+      100.0
+    ],
+    "v04_cos_theta_r2_mean": 0.989,
+    "v04_sin_theta_r2_mean": 0.991
+  },
+  "benchmark_c_pretrained_vit_micro_adapter": {
+    "seeds": [
+      11,
+      23,
+      37,
+      53,
+      71
+    ],
+    "frozen_avgpool_angle_r2_mean": 0.528,
+    "frozen_avgpool_control_pct_mean": 9.1,
+    "v04_vit_adapter_angle_r2_mean": 0.996,
+    "v04_vit_adapter_control_nominal_pct_mean": 100.0,
+    "v04_vit_adapter_control_ood_lighting_pct_mean": 99.4,
+    "per_seed": {
+      "frozen_avgpool_r2": [
+        0.642,
+        0.825,
+        0.13,
+        0.661,
+        0.383
+      ],
+      "v04_vit_adapter_r2": [
+        0.997,
+        0.996,
+        0.994,
+        0.997,
+        0.995
+      ],
+      "frozen_avgpool_ctrl_pct": [
+        9.4,
+        9.4,
+        15.6,
+        4.7,
+        6.2
+      ],
+      "v04_vit_adapter_ctrl_nom_pct": [
+        100.0,
+        100.0,
+        100.0,
+        100.0,
+        100.0
+      ],
+      "v04_vit_adapter_ctrl_ood_pct": [
+        100.0,
+        98.4,
+        100.0,
+        100.0,
+        98.4
+      ]
+    }
+  }
+}

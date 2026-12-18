@@ -3,6 +3,7 @@
 from jepa_gramreg.atlas import (
     AtlasDiagnostics,
     AtlasGramReg,
+    GatedResidualPredictor,
     LocalChartLQRAtlas,
     farthest_point_chart_indices,
     fit_affine_dynamics_ridge,
@@ -10,13 +11,19 @@ from jepa_gramreg.atlas import (
 from jepa_gramreg.gramreg import (
     BalancedGramReg,
     GramRegDiagnostics,
+    SupplyCoupledBalancedGramReg,
+    SupplyCoupledDiagnostics,
     balanced_gramreg_loss,
+    controllable_supply_coupling_loss,
 )
 from jepa_gramreg.integrations import (
     EBJEPAGramRegLoss,
     LeJEPAGramRegLoss,
     NullspaceGramianAdapter,
+    PretrainedViTGramRegAdapter,
+    SpatialSoftmaxPool2d,
     require_upstream_license_opt_in,
+    visible_masked_patch_loss,
 )
 from jepa_gramreg.interfaces import (
     AsymmetricQuasimetricHead,
@@ -30,20 +37,25 @@ from jepa_gramreg.interfaces import (
     WaypointStepResult,
 )
 from jepa_gramreg.numerics import (
+    ActionExcitationDiagnostics,
     RiccatiResult,
+    bn_free_logdet_capacity,
     compute_controllability_gramian,
     compute_gramian_spectrum_fast,
+    conditional_action_variance_diagnostic,
     effective_rank,
     estimate_linear_dynamics_ridge,
     ledoit_wolf_covariance,
     safe_symmetric_eigh,
     solve_discrete_lqr_guarded,
+    temporal_variance_fraction,
 )
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 
 __all__ = [
     "__version__",
+    "ActionExcitationDiagnostics",
     "AsymmetricQuasimetricHead",
     "AtlasDiagnostics",
     "AtlasGramReg",
@@ -54,22 +66,33 @@ __all__ = [
     "DriftTrigger",
     "EBJEPAGramRegLoss",
     "EuclideanLatentMetric",
+    "GatedResidualPredictor",
     "GramRegDiagnostics",
     "GramianMahalanobisMetric",
     "LeJEPAGramRegLoss",
     "LocalChartLQRAtlas",
     "NullspaceGramianAdapter",
+    "PretrainedViTGramRegAdapter",
     "RiccatiResult",
+    "SpatialSoftmaxPool2d",
+    "SupplyCoupledBalancedGramReg",
+    "SupplyCoupledDiagnostics",
     "WaypointAdapter",
     "WaypointStepResult",
     "balanced_gramreg_loss",
+    "bn_free_logdet_capacity",
     "compute_controllability_gramian",
     "compute_gramian_spectrum_fast",
+    "conditional_action_variance_diagnostic",
+    "controllable_supply_coupling_loss",
     "effective_rank",
     "estimate_linear_dynamics_ridge",
     "farthest_point_chart_indices",
+    "fit_affine_dynamics_ridge",
     "ledoit_wolf_covariance",
     "require_upstream_license_opt_in",
     "safe_symmetric_eigh",
     "solve_discrete_lqr_guarded",
+    "temporal_variance_fraction",
+    "visible_masked_patch_loss",
 ]

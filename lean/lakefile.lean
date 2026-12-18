@@ -2,6 +2,7 @@ import Lake
 open Lake DSL
 
 package «jepa_gramreg_formal» where
+  leanOptions := #[⟨`warningAsError, true⟩]
 
 @[default_target]
 lean_lib «ProblemStatement» where
@@ -20,3 +21,9 @@ lean_lib «AtlasStatement» where
 
 @[default_target]
 lean_lib «AtlasProof» where
+
+@[default_target]
+lean_lib «ChenEscapeStatement» where
+
+@[default_target]
+lean_lib «ChenEscapeProof» where
