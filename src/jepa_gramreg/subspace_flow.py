@@ -38,6 +38,19 @@ class SubspaceRankDiagnostics:
 
 
 @dataclass(frozen=True)
+class KalmanSubspaceDiagnostics:
+    """Telemetry returned by `infer_kalman_task_subspace` (`v1.0.0`, Theorem 12)."""
+
+    controllable_rank: int
+    observable_rank: int
+    minimal_task_rank: int
+    ambient_dim: int
+    ctrl_mp_threshold: float
+    obs_mp_threshold: float
+    obs_canonical_r2_desc: tuple[float, ...]
+
+
+@dataclass(frozen=True)
 class SubspaceFlowDiagnostics:
     """Structured telemetry emitted by `GramianSubspaceFlowPredictor`."""
 
@@ -95,6 +108,7 @@ def infer_controllable_subspace(
     fixed_subspace_dim: int | None = None,
     studentize_innovations: bool = True,
     include_bilinear_actions: bool = False,
+    quenched_var_floor: float = 1.0e-6,
 ) -> tuple[Tensor, SubspaceRankDiagnostics]:
     """Infer an orthonormal controllable basis `U_ctrl [D, d]` and controllable rank `d` (`v0.8.0`).
 
@@ -150,7 +164,7 @@ def infer_controllable_subspace(
         # channels from dominating ridge regularization on small warm-up batches (fixes Bench A seed 53).
         cov_z = (z0c.T @ z0c) / float(max(1, n))
         ev_z, vc_z = torch.linalg.eigh(0.5 * (cov_z + cov_z.T))
-        floor_z = max(1.0e-6, 1.0e-3 * float(ev_z.max().item()))
+        floor_z = max(float(quenched_var_floor), 1.0e-6, 1.0e-3 * float(ev_z.max().item()))
         mz_inv_sqrt = (vc_z * (1.0 / torch.sqrt(torch.clamp(ev_z, min=floor_z))).unsqueeze(0)) @ vc_z.T
         mz_sqrt = (vc_z * torch.sqrt(torch.clamp(ev_z, min=floor_z)).unsqueeze(0)) @ vc_z.T
 
@@ -162,6 +176,21 @@ def infer_controllable_subspace(
         w_all = torch.linalg.solve(gram, (reg.T @ z1c) / float(max(1, n)))
         a_hat = w_all[:d_amb, :].T @ mz_inv_sqrt
         b_hat = w_all[d_amb:, :].T
+
+        # Conditional action excitation ratio (1 - R^2_{u|z}) determines the OLS Variance Inflation Factor (VIF)
+        # of B_hat when demonstrations follow a state-feedback policy a_t = pi(z_t) + eps.
+        gram_zz = (zw0.T @ zw0) / float(max(1, n)) + float(ridge) * torch.eye(
+            d_amb, device=z0.device, dtype=torch.float64
+        )
+        u_hat_from_z = zw0 @ torch.linalg.solve(gram_zz, (zw0.T @ u_std) / float(max(1, n)))
+        u_cond_ratio = float(
+            torch.clamp(
+                ((u_std - u_hat_from_z) ** 2).mean() / torch.clamp((u_std ** 2).mean(), min=1.0e-8),
+                min=0.05,
+                max=1.0,
+            ).item()
+        )
+        vif_action = 1.0 / u_cond_ratio
 
         resid = z1c - (z0c @ a_hat.T + u_std @ b_hat.T)
         cov_res = (resid.T @ resid) / float(max(1, n))
@@ -202,13 +231,25 @@ def infer_controllable_subspace(
         above_mp = int((evals_desc[:cap] > mp_thresh).sum().item())
         d_inf = max(1, min(cap, above_mp))
         for k in range(1, d_inf):
-            if (
+            ev_prev = float(evals_desc[k - 1].item())
+            ev_cur = float(evals_desc[k].item())
+            ev_top = float(evals_desc[0].item())
+            standard_cliff = (
                 k >= m_prim
-                and float(evals_desc[k - 1].item()) > 12.0 * mp_base
-                and float(evals_desc[k].item()) < 9.5 * mp_base
-                and float(evals_desc[k - 1].item()) / max(float(evals_desc[k].item()), 1.0e-8) > 5.0
+                and ev_prev > 12.0 * mp_base
+                and ev_cur < 9.5 * mp_base
+                and ev_prev / max(ev_cur, 1.0e-8) > 5.0
                 and float(r2_adj_dir[k].item()) < 0.75
-            ):
+            )
+            # Persistent zero-action modes (A ~ 1, B = 0) accumulate H-step OLS Wishart noise (~H * VIF * mp_thresh)
+            # despite high autoregressive R^2; a >120x spectral cliff below that VIF-adjusted edge rejects them cleanly.
+            persistent_null_cliff = (
+                k >= m_prim
+                and ev_cur < 3.5 * float(horizon) * vif_action * mp_thresh
+                and ev_cur < 0.005 * max(ev_top, 1.0e-8)
+                and ev_prev / max(ev_cur, 1.0e-8) > 120.0
+            )
+            if standard_cliff or persistent_null_cliff:
                 d_inf = k
                 break
 
@@ -223,6 +264,181 @@ def infer_controllable_subspace(
             directional_r2_adj_desc=tuple(float(v) for v in r2_adj_dir.tolist()),
         )
     return u_amb.to(dtype=orig_dt), diag
+
+
+@torch.no_grad()
+def infer_kalman_task_subspace(
+    z_t: Tensor,
+    a_t: Tensor,
+    z_next: Tensor,
+    *,
+    obs_targets: Tensor | None = None,
+    horizon: int = 5,
+    ridge: float = 1.0e-3,
+    obs_mp_safety: float = 1.30,
+    obs_var_floor: float = 0.035,
+    obs_quench_deadzone: bool = False,
+    ctrl_quenched_var_floor: float = 1.0e-6,
+    max_task_dim: int | None = None,
+) -> tuple[Tensor, Tensor, Tensor, KalmanSubspaceDiagnostics]:
+    """Infer the Kalman minimal-realization task subspace `U_task = span(U_ctrl U U_obs)` (`v1.0.0`, Theorem 12).
+
+    Combines:
+      1. `U_ctrl [D, d_ctrl]` from the precision-studentized Controllability Gramian `W_SNR` (actuated joints).
+      2. `U_obs [D, d_obs]` in `U_ctrl^perp` via `O(D)`- and `GL(d_rem)`-invariant canonical observability
+         between whitened `q_t = z_c U_perp` and residualized `[a_t, s_{t+1} | s_t]`, thresholded at the
+         Wachter / Marchenko-Pastur canonical-correlation null edge `((sqrt(d_rem) + sqrt(p_eff))^2) / N_eff`.
+         Rescues pre-contact passive task objects (`B_z = 0` prior to grasp, e.g. resting ALOHA peg/socket)
+         while strictly rejecting independent `ker W_H n ker O_H` background clutter.
+    """
+    orig_dt = z_t.dtype if z_t.dtype.is_floating_point else torch.float32
+    u_ctrl, ctrl_diag = infer_controllable_subspace(
+        z_t,
+        a_t,
+        z_next,
+        horizon=horizon,
+        ridge=ridge,
+        max_subspace_dim=max_task_dim,
+        quenched_var_floor=ctrl_quenched_var_floor,
+    )
+    d_amb = int(z_t.shape[1])
+    d_ctrl = int(u_ctrl.shape[1])
+    cap = d_amb if max_task_dim is None else max(d_ctrl, min(d_amb, int(max_task_dim)))
+
+    if d_ctrl >= cap or d_ctrl >= d_amb:
+        empty_obs = torch.zeros((d_amb, 0), device=z_t.device, dtype=orig_dt)
+        k_diag = KalmanSubspaceDiagnostics(
+            controllable_rank=d_ctrl,
+            observable_rank=0,
+            minimal_task_rank=d_ctrl,
+            ambient_dim=d_amb,
+            ctrl_mp_threshold=ctrl_diag.mp_threshold,
+            obs_mp_threshold=1.0,
+            obs_canonical_r2_desc=(),
+        )
+        return u_ctrl.to(dtype=orig_dt), u_ctrl.to(dtype=orig_dt), empty_obs, k_diag
+
+    with no_tf32_float64_context():
+        z0 = z_t.detach().to(dtype=torch.float64)
+        z1 = z_next.detach().to(dtype=torch.float64)
+        u0 = a_t.detach().to(dtype=torch.float64)
+        uc64 = u_ctrl.detach().to(dtype=torch.float64)
+        n = int(z0.shape[0])
+        d_rem = d_amb - d_ctrl
+
+        u_full, _, _ = torch.linalg.svd(uc64, full_matrices=True)
+        u_perp = u_full[:, d_ctrl:]  # [D, d_rem]
+
+        z0c = z0 - z0.mean(dim=0, keepdim=True)
+        z1c = z1 - z1.mean(dim=0, keepdim=True)
+        u0c = u0 - u0.mean(dim=0, keepdim=True)
+
+        s0 = z0c @ uc64
+        s1 = z1c @ uc64
+        q0 = z0c @ u_perp
+
+        # 1) Policy/behavioral observability residual: [u_t, obs_targets] unexplained by actuated posture s_t
+        if obs_targets is not None:
+            ot64 = obs_targets.detach().to(device=z0.device, dtype=torch.float64)
+            otc = ot64 - ot64.mean(dim=0, keepdim=True)
+            behav_raw = torch.cat([u0c, otc], dim=-1)
+        else:
+            behav_raw = u0c
+        gram_s = (s0.T @ s0) / float(max(1, n)) + 1.0e-3 * torch.eye(d_ctrl, device=z0.device, dtype=torch.float64)
+        u_res = behav_raw - s0 @ torch.linalg.solve(gram_s, (s0.T @ behav_raw) / float(max(1, n)))
+        # 2) Contact-coupling observability residual: s_{t+1} unexplained by (s_t, u_t)
+        su0 = torch.cat([s0, u0c], dim=-1)
+        gram_su = (su0.T @ su0) / float(max(1, n)) + 1.0e-3 * torch.eye(
+            su0.shape[1], device=z0.device, dtype=torch.float64
+        )
+        s1_res = s1 - su0 @ torch.linalg.solve(gram_su, (su0.T @ s1) / float(max(1, n)))
+        s1_tot_v = torch.clamp(s1.var(dim=0, unbiased=False), min=1.0e-8)
+        s1_keep = (s1_res.var(dim=0, unbiased=False) / s1_tot_v) > 0.12
+        y_res = torch.cat([u_res, s1_res[:, s1_keep]], dim=-1) if bool(s1_keep.any().item()) else u_res
+        y_res = y_res - y_res.mean(dim=0, keepdim=True)
+
+        cov_y = (y_res.T @ y_res) / float(max(1, n))
+        ev_y, vc_y = torch.linalg.eigh(0.5 * (cov_y + cov_y.T))
+        ev_y_max = float(ev_y.max().item()) if ev_y.numel() > 0 else 0.0
+        active_y = ev_y > max(1.0e-6, 0.03 * ev_y_max)
+        p_eff = int(active_y.sum().item())
+
+        if p_eff == 0:
+            empty_obs = torch.zeros((d_amb, 0), device=z_t.device, dtype=orig_dt)
+            k_diag = KalmanSubspaceDiagnostics(
+                controllable_rank=d_ctrl,
+                observable_rank=0,
+                minimal_task_rank=d_ctrl,
+                ambient_dim=d_amb,
+                ctrl_mp_threshold=ctrl_diag.mp_threshold,
+                obs_mp_threshold=1.0,
+                obs_canonical_r2_desc=tuple(0.0 for _ in range(d_rem)),
+            )
+            return u_ctrl.to(dtype=orig_dt), u_ctrl.to(dtype=orig_dt), empty_obs, k_diag
+
+        y_white = (y_res @ vc_y[:, active_y]) / torch.sqrt(torch.clamp(ev_y[active_y], min=1.0e-8)).unsqueeze(0)
+
+        cov_q = (q0.T @ q0) / float(max(1, n))
+        ev_q, vc_q = torch.linalg.eigh(0.5 * (cov_q + cov_q.T))
+        floor_q = max(float(obs_var_floor), 0.015 * float(ev_q.max().item()))
+        inv_sqrt_q = 1.0 / torch.sqrt(torch.clamp(ev_q, min=floor_q))
+        if obs_quench_deadzone:
+            # Continuous Lyapunov dead-zone psi(lam) = min(1, lam/floor_q) / sqrt(max(lam, floor_q)):
+            # exact whitening for unquenched objects & high-variance clutter (lam >= floor_q), while
+            # smoothly attenuating already-quenched null channels (lam -> 0) to stop finite-sample CCA drift.
+            gate_q = torch.clamp(ev_q / max(floor_q, 1.0e-12), min=0.0, max=1.0)
+            inv_sqrt_q = gate_q * inv_sqrt_q
+        mq_inv_sqrt = (vc_q * inv_sqrt_q.unsqueeze(0)) @ vc_q.T
+        q_white = q0 @ mq_inv_sqrt
+
+        g_qy = (q_white.T @ y_white) / float(max(1, n))  # [d_rem, p_eff]
+        o_snr = g_qy @ g_qy.T
+        r2_asc, v_asc = torch.linalg.eigh(0.5 * (o_snr + o_snr.T))
+        r2_desc = torch.clamp(torch.flip(r2_asc, dims=[0]), min=0.0, max=1.0)
+        v_desc = torch.flip(v_asc, dims=[1])
+
+        n_eff = max(float(n - d_ctrl), 20.0)
+        mp_obs_base = ((math.sqrt(float(d_rem)) + math.sqrt(float(p_eff))) ** 2) / n_eff
+        mp_obs_thresh = min(0.85, float(obs_mp_safety) * mp_obs_base)
+
+        d_obs_raw = int((r2_desc > mp_obs_thresh).sum().item())
+        d_obs = min(cap - d_ctrl, d_obs_raw)
+
+        if d_obs == 0:
+            empty_obs = torch.zeros((d_amb, 0), device=z_t.device, dtype=orig_dt)
+            k_diag = KalmanSubspaceDiagnostics(
+                controllable_rank=d_ctrl,
+                observable_rank=0,
+                minimal_task_rank=d_ctrl,
+                ambient_dim=d_amb,
+                ctrl_mp_threshold=ctrl_diag.mp_threshold,
+                obs_mp_threshold=float(mp_obs_thresh),
+                obs_canonical_r2_desc=tuple(float(v) for v in r2_desc.tolist()),
+            )
+            return u_ctrl.to(dtype=orig_dt), u_ctrl.to(dtype=orig_dt), empty_obs, k_diag
+
+        # GL(d_rem)-invariant precision pullback extracts clean object axes without high-variance clutter bleed
+        q_dirs = mq_inv_sqrt @ v_desc[:, :d_obs]
+        amb_obs_raw = u_perp @ q_dirs
+        amb_obs_orth = amb_obs_raw - uc64 @ (uc64.T @ amb_obs_raw)
+        u_obs_64, _ = torch.linalg.qr(amb_obs_orth)
+        u_task_64, _ = torch.linalg.qr(torch.cat([uc64, u_obs_64], dim=1))
+
+        k_diag = KalmanSubspaceDiagnostics(
+            controllable_rank=d_ctrl,
+            observable_rank=d_obs,
+            minimal_task_rank=d_ctrl + d_obs,
+            ambient_dim=d_amb,
+            ctrl_mp_threshold=ctrl_diag.mp_threshold,
+            obs_mp_threshold=float(mp_obs_thresh),
+            obs_canonical_r2_desc=tuple(float(v) for v in r2_desc.tolist()),
+        )
+    return (
+        u_task_64.to(dtype=orig_dt),
+        uc64.to(dtype=orig_dt),
+        u_obs_64.to(dtype=orig_dt),
+        k_diag,
+    )
 
 
 class ProcrustesSubspaceAnchor(nn.Module):

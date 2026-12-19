@@ -45,3 +45,9 @@ lean_lib «AutoRankStatement» where
 
 @[default_target]
 lean_lib «AutoRankProof» where
+
+@[default_target]
+lean_lib «KalmanStatement» where
+
+@[default_target]
+lean_lib «KalmanProof» where

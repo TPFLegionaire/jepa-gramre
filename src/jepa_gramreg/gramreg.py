@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import math
 
 import torch
 import torch.nn as nn
@@ -356,3 +357,244 @@ class SupplyCoupledBalancedGramReg(nn.Module):
         if return_diagnostics:
             return total, diag
         return total
+
+
+@dataclass(frozen=True)
+class KalmanGramRegDiagnostics:
+    """Telemetry for `KalmanMinimalGramReg` (`v1.0.0`, Theorem 12)."""
+
+    loss_total: float
+    loss_cov: float
+    loss_nullspace: float
+    loss_supply: float
+    controllable_rank: int
+    observable_object_rank: int
+    minimal_task_rank: int
+    quenched_null_rank: int
+    effective_rank: float
+    max_obs_canonical_r2: float
+    obs_mp_threshold: float
+
+
+def kalman_minimal_gramreg_loss(
+    z_t: Tensor,
+    a_t: Tensor,
+    z_next: Tensor,
+    *,
+    h_t: Tensor | None = None,
+    obs_targets: Tensor | None = None,
+    horizon: int = 6,
+    temper_alpha: float = 0.25,
+    nullspace_weight: float = 0.55,
+    ctrl_threshold_rel: float = 1.0e-4,
+    obs_mp_safety: float = 1.30,
+    obs_var_weight: float = 0.85,
+    min_var_per_ctrl_dim: float = 0.85,
+    supply_weight: float = 0.35,
+    min_supply_floor: float = 0.35,
+    logdet_alpha: float = 4.0,
+    decorr_weight: float = 0.15,
+    ridge: float = 1.0e-3,
+    min_shrinkage: float = 1.0e-3,
+    force_cpu_eigh: bool = False,
+) -> tuple[Tensor, KalmanGramRegDiagnostics]:
+    """Kalman Minimal-Realization JEPA Regularizer (`v1.0.0`, Lean 4.36.0 Theorem 12).
+
+    Unifies Controllability Gramian `W_H` shaping on actuated robot modes (`U_ctrl`) with
+    Marchenko-Pastur canonical Causal Observability `O_H` preservation on pre-contact passive
+    task objects (`U_obs subset U_ctrl^perp`, where `B_z = 0` prior to grasp), while quenching
+    only the true minimal-realization distractor nullspace `ker W_H n ker O_H`.
+    """
+    orig_dtype = z_t.dtype
+    out_dtype = orig_dtype if orig_dtype.is_floating_point else torch.float32
+
+    with no_tf32_float64_context():
+        z0_64 = z_t.to(dtype=torch.float64)
+        z1_64 = z_next.to(dtype=torch.float64)
+        u0_64 = a_t.to(dtype=torch.float64)
+        n_b, dim = int(z0_64.shape[0]), int(z0_64.shape[1])
+
+        cov_shrunk, _ = ledoit_wolf_covariance(z0_64, min_shrinkage=min_shrinkage)
+        s_trace = torch.clamp(torch.trace(cov_shrunk).detach(), min=1.0, max=float(dim) * 4.0)
+
+        with torch.no_grad():
+            from jepa_gramreg.subspace_flow import infer_controllable_subspace, infer_kalman_task_subspace
+
+            z0d = z0_64.detach()
+            z1d = z1_64.detach()
+            u0d = u0_64.detach()
+
+            _, ctrl_diag = infer_controllable_subspace(
+                z0d, u0d, z1d, horizon=horizon, ridge=ridge, quenched_var_floor=0.05
+            )
+            u_task_64, u_ctrl_64, u_obs_64, k_diag = infer_kalman_task_subspace(
+                z0d,
+                u0d,
+                z1d,
+                obs_targets=obs_targets,
+                horizon=horizon,
+                ridge=ridge,
+                obs_mp_safety=obs_mp_safety,
+                obs_var_floor=0.14,
+                obs_quench_deadzone=True,
+                ctrl_quenched_var_floor=0.05,
+            )
+            ctrl_count = int(k_diag.controllable_rank)
+            obs_count = int(k_diag.observable_rank)
+            task_count = int(k_diag.minimal_task_rank)
+            max_obs_r2 = float(k_diag.obs_canonical_r2_desc[0]) if k_diag.obs_canonical_r2_desc else 0.0
+            mp_obs_thresh = float(k_diag.obs_mp_threshold)
+
+            if ctrl_count == 0:
+                sigma_target = torch.eye(dim, device=z0_64.device, dtype=torch.float64) * (s_trace / float(dim))
+                u_task_active: Tensor | None = None
+            else:
+                snr_top = torch.tensor(
+                    ctrl_diag.snr_eigenvalues_desc[:ctrl_count],
+                    device=z0_64.device,
+                    dtype=torch.float64,
+                )
+                pos_ctrl = torch.clamp(snr_top, min=1.0e-8)
+                l_ref = torch.clamp(torch.median(pos_ctrl), min=1.0e-8)
+                raw_w_ctrl = 1.0 + float(temper_alpha) * torch.log1p(pos_ctrl / l_ref)
+
+                s_eff = torch.clamp(
+                    s_trace,
+                    min=max(1.0, float(task_count) * float(min_var_per_ctrl_dim)),
+                    max=float(dim) * 4.0,
+                )
+                if obs_count > 0 and u_obs_64.shape[1] == obs_count:
+                    obs_raw_val = float(obs_var_weight) * float(raw_w_ctrl.mean().item())
+                    raw_obs = torch.full(
+                        (obs_count,), obs_raw_val, device=z0_64.device, dtype=torch.float64
+                    )
+                    raw_all = torch.cat([raw_w_ctrl, raw_obs], dim=0)
+                    w_all = s_eff * (raw_all / torch.clamp(raw_all.sum(), min=1.0e-8))
+                    u_task_active = torch.cat([u_ctrl_64, u_obs_64], dim=1)
+                    sigma_target = (u_task_active * w_all.unsqueeze(0)) @ u_task_active.T
+                else:
+                    w_ctrl = s_eff * (raw_w_ctrl / torch.clamp(raw_w_ctrl.sum(), min=1.0e-8))
+                    u_task_active = u_ctrl_64
+                    sigma_target = (u_ctrl_64 * w_ctrl.unsqueeze(0)) @ u_ctrl_64.T
+
+                sigma_target = 0.5 * (sigma_target + sigma_target.T)
+
+        loss_cov64 = F.mse_loss(cov_shrunk, sigma_target.detach())
+        n_null = dim - task_count if ctrl_count > 0 else 0
+        if u_task_active is not None and n_null > 0 and nullspace_weight > 0.0:
+            zc = z0_64 - z0_64.mean(dim=0, keepdim=True)
+            proj_task = (zc @ u_task_active.detach()) @ u_task_active.detach().T
+            z_null = zc - proj_task
+            loss_null64 = torch.sum(z_null * z_null) / float(n_b * n_null)
+        else:
+            loss_null64 = torch.zeros((), device=z0_64.device, dtype=torch.float64)
+
+        loss_gram64 = loss_cov64 + float(nullspace_weight) * loss_null64
+
+    backbone_feats = h_t if h_t is not None else z_t
+    if supply_weight > 0.0:
+        loss_sup, _, _, _ = controllable_supply_coupling_loss(
+            backbone_feats,
+            controllable_rank=max(1, ctrl_count + obs_count),
+            latent_dim=dim,
+            min_supply_floor=min_supply_floor,
+            logdet_alpha=logdet_alpha,
+            decorr_weight=decorr_weight,
+        )
+        total_out = loss_gram64.to(dtype=out_dtype) + float(supply_weight) * loss_sup.to(dtype=out_dtype)
+        sup_val = float(loss_sup.detach().item())
+    else:
+        total_out = loss_gram64.to(dtype=out_dtype)
+        sup_val = 0.0
+
+    diag = KalmanGramRegDiagnostics(
+        loss_total=float(total_out.detach().item()),
+        loss_cov=float(loss_cov64.detach().item()),
+        loss_nullspace=float(loss_null64.detach().item()),
+        loss_supply=sup_val,
+        controllable_rank=ctrl_count,
+        observable_object_rank=obs_count,
+        minimal_task_rank=ctrl_count + obs_count,
+        quenched_null_rank=max(0, dim - (ctrl_count + obs_count)),
+        effective_rank=effective_rank(z_t),
+        max_obs_canonical_r2=max_obs_r2,
+        obs_mp_threshold=mp_obs_thresh,
+    )
+    return total_out, diag
+
+
+class KalmanMinimalGramReg(nn.Module):
+    """Kalman Minimal-Realization regularizer (`W_H + O_H` duality, `v1.0.0`, Theorem 12).
+
+    Preserves both directly actuated robot modes (`W_H > tau_w`) and pre-contact passive task
+    manipulands (`O_H > tau_o`, e.g. resting pegs, sockets, or blocks prior to contact) while
+    quenching true `ker W_H n ker O_H` background clutter.
+    """
+
+    def __init__(
+        self,
+        *,
+        horizon: int = 6,
+        temper_alpha: float = 0.25,
+        nullspace_weight: float = 0.55,
+        ctrl_threshold_rel: float = 1.0e-4,
+        obs_mp_safety: float = 1.30,
+        obs_var_weight: float = 0.85,
+        min_var_per_ctrl_dim: float = 0.85,
+        supply_weight: float = 0.35,
+        min_supply_floor: float = 0.35,
+        logdet_alpha: float = 4.0,
+        decorr_weight: float = 0.15,
+        ridge: float = 1.0e-3,
+        force_cpu_eigh: bool = False,
+    ) -> None:
+        super().__init__()
+        self.horizon = horizon
+        self.temper_alpha = temper_alpha
+        self.nullspace_weight = nullspace_weight
+        self.ctrl_threshold_rel = ctrl_threshold_rel
+        self.obs_mp_safety = float(obs_mp_safety)
+        self.obs_var_weight = float(obs_var_weight)
+        self.min_var_per_ctrl_dim = float(min_var_per_ctrl_dim)
+        self.supply_weight = float(supply_weight)
+        self.min_supply_floor = float(min_supply_floor)
+        self.logdet_alpha = float(logdet_alpha)
+        self.decorr_weight = float(decorr_weight)
+        self.ridge = float(ridge)
+        self.force_cpu_eigh = force_cpu_eigh
+        self.last_diagnostics: KalmanGramRegDiagnostics | None = None
+
+    def forward(
+        self,
+        z_t: Tensor,
+        a_t: Tensor,
+        z_next: Tensor,
+        *,
+        h_t: Tensor | None = None,
+        obs_targets: Tensor | None = None,
+        return_diagnostics: bool = False,
+    ) -> Tensor | tuple[Tensor, KalmanGramRegDiagnostics]:
+        loss, diag = kalman_minimal_gramreg_loss(
+            z_t,
+            a_t,
+            z_next,
+            h_t=h_t,
+            obs_targets=obs_targets,
+            horizon=self.horizon,
+            temper_alpha=self.temper_alpha,
+            nullspace_weight=self.nullspace_weight,
+            ctrl_threshold_rel=self.ctrl_threshold_rel,
+            obs_mp_safety=self.obs_mp_safety,
+            obs_var_weight=self.obs_var_weight,
+            min_var_per_ctrl_dim=self.min_var_per_ctrl_dim,
+            supply_weight=self.supply_weight,
+            min_supply_floor=self.min_supply_floor,
+            logdet_alpha=self.logdet_alpha,
+            decorr_weight=self.decorr_weight,
+            ridge=self.ridge,
+            force_cpu_eigh=self.force_cpu_eigh,
+        )
+        self.last_diagnostics = diag
+        if return_diagnostics:
+            return loss, diag
+        return loss

@@ -1,0 +1,195 @@
+{
+  "version": "1.0.0",
+  "backbone": "vit_small_patch14_dinov2.lvd142m",
+  "backbone_license": "Apache-2.0",
+  "device": "NVIDIA GeForce RTX 3090",
+  "elapsed_seconds": 345.12,
+  "seeds": [
+    11,
+    23,
+    37,
+    53,
+    71
+  ],
+  "benchmark_a_16d_precontact_2stage_pick_insert": {
+    "seeds": [
+      11,
+      23,
+      37,
+      53,
+      71
+    ],
+    "ambient_dim": 16,
+    "true_actuated_dim": 2,
+    "true_precontact_objects_dim": 4,
+    "true_nullspace_dim": 10,
+    "v09_pure_ctrl_ranks": [
+      2,
+      2,
+      2,
+      2,
+      2
+    ],
+    "v10_kalman_ctrl_ranks": [
+      2,
+      2,
+      2,
+      2,
+      2
+    ],
+    "v10_kalman_obs_ranks": [
+      4,
+      4,
+      4,
+      4,
+      4
+    ],
+    "v10_kalman_task_ranks": [
+      6,
+      6,
+      6,
+      6,
+      6
+    ],
+    "mean_2stage_pick_insert_success_pct": {
+      "lewm_sigreg": 11.2,
+      "isotropic_sigreg_idm": 11.8,
+      "v09_pure_controllability": 0.4,
+      "v10_kalman_minimal_realization": 76.0
+    },
+    "std_2stage_pick_insert_success_pct": {
+      "lewm_sigreg": 6.0,
+      "isotropic_sigreg_idm": 4.5,
+      "v09_pure_controllability": 0.5,
+      "v10_kalman_minimal_realization": 22.6
+    },
+    "per_seed_2stage_pick_insert_success_pct": {
+      "lewm_sigreg": [
+        23.0,
+        8.0,
+        8.0,
+        10.0,
+        7.0
+      ],
+      "isotropic_sigreg_idm": [
+        18.0,
+        15.0,
+        9.0,
+        12.0,
+        5.0
+      ],
+      "v09_pure_controllability": [
+        1.0,
+        1.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "v10_kalman_minimal_realization": [
+        65.0,
+        100.0,
+        88.0,
+        90.0,
+        37.0
+      ]
+    },
+    "mean_resting_peg_socket_r2": {
+      "lewm_sigreg": 1.0,
+      "isotropic_sigreg_idm": 1.0,
+      "v09_pure_controllability": -0.006,
+      "v10_kalman_minimal_realization": 0.972
+    },
+    "mean_paired_background_nuisance_pct": {
+      "lewm_sigreg": 84.3,
+      "isotropic_sigreg_idm": 91.8,
+      "v09_pure_controllability": 0.0,
+      "v10_kalman_minimal_realization": 1.2
+    }
+  },
+  "benchmark_b_closedloop_lerobot_pusht": {
+    "seeds": [
+      11,
+      23,
+      37,
+      53,
+      71
+    ],
+    "episodes_per_seed": 12,
+    "closed_loop_steps_per_episode": 22,
+    "precontact_approach_start_distance_px": 34.0,
+    "v10_kalman_ctrl_ranks": [
+      2,
+      2,
+      2,
+      2,
+      2
+    ],
+    "v10_kalman_task_ranks": [
+      3,
+      2,
+      3,
+      2,
+      4
+    ],
+    "mean_closedloop_goal_iou_pct": {
+      "lewm_avgpool_sigreg": 20.5,
+      "spotlight_sigreg_idm": 31.3,
+      "v09_lerobot_pure_ctrl": 46.1,
+      "v10_lerobot_kalman_minimal": 41.2
+    },
+    "std_closedloop_goal_iou_pct": {
+      "lewm_avgpool_sigreg": 1.8,
+      "spotlight_sigreg_idm": 8.4,
+      "v09_lerobot_pure_ctrl": 2.0,
+      "v10_lerobot_kalman_minimal": 6.0
+    },
+    "per_seed_closedloop_goal_iou_pct": {
+      "lewm_avgpool_sigreg": [
+        22.7,
+        19.4,
+        22.3,
+        20.2,
+        17.9
+      ],
+      "spotlight_sigreg_idm": [
+        29.2,
+        31.5,
+        46.0,
+        19.7,
+        30.2
+      ],
+      "v09_lerobot_pure_ctrl": [
+        45.2,
+        44.3,
+        49.9,
+        44.7,
+        46.3
+      ],
+      "v10_lerobot_kalman_minimal": [
+        37.8,
+        45.8,
+        45.2,
+        31.0,
+        46.4
+      ]
+    },
+    "mean_final_block_center_error_px": {
+      "lewm_avgpool_sigreg": 21.61,
+      "spotlight_sigreg_idm": 16.3,
+      "v09_lerobot_pure_ctrl": 10.53,
+      "v10_lerobot_kalman_minimal": 12.71
+    },
+    "mean_subspace_resting_block_r2": {
+      "lewm_avgpool_sigreg": -0.043,
+      "spotlight_sigreg_idm": 0.665,
+      "v09_lerobot_pure_ctrl": -0.03,
+      "v10_lerobot_kalman_minimal": 0.258
+    },
+    "mean_paired_background_nuisance_pct": {
+      "lewm_avgpool_sigreg": 99.4,
+      "spotlight_sigreg_idm": 42.8,
+      "v09_lerobot_pure_ctrl": 5.0,
+      "v10_lerobot_kalman_minimal": 4.8
+    }
+  }
+}

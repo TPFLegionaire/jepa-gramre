@@ -19,9 +19,14 @@ import torch.nn.functional as F
 from torch import Tensor
 
 from jepa_gramreg.atlas import GatedResidualPredictor
-from jepa_gramreg.gramreg import SupplyCoupledBalancedGramReg
+from jepa_gramreg.gramreg import KalmanMinimalGramReg, SupplyCoupledBalancedGramReg
 from jepa_gramreg.integrations import DINOv2ControlAdapter, PretrainedViTGramRegAdapter
-from jepa_gramreg.subspace_flow import GramianSubspaceFlowPredictor
+from jepa_gramreg.subspace_flow import (
+    GramianSubspaceFlowPredictor,
+    align_subspace_procrustes,
+    infer_controllable_subspace,
+    infer_kalman_task_subspace,
+)
 
 
 @dataclass(frozen=True)
@@ -49,6 +54,8 @@ class LeRobotWorldModelOutput:
     inferred_controllable_rank: int
     effective_rank: float
     controllable_rank_gramreg: int
+    observable_object_rank: int = 0
+    minimal_task_rank: int = 0
 
 
 def _normalize_image_tensor_01(img: Tensor) -> Tensor:
@@ -255,18 +262,25 @@ class LeRobotGramRegWorldModel(nn.Module):
         idm_coeff: float = 2.5,
         gramreg_coeff: float = 1.2,
         flow_coeff: float = 0.5,
+        obs_coeff: float = 0.15,
         enable_subspace_flow: bool = True,
+        use_kalman_minimum_realization: bool = True,
+        obs_mp_safety: float = 1.30,
         step_stride: int = 1,
         image_key: str | None = None,
     ) -> None:
         super().__init__()
         self.latent_dim = int(latent_dim)
         self.action_dim = int(action_dim)
+        self.horizon = int(horizon)
         self.pred_coeff = float(pred_coeff)
         self.idm_coeff = float(idm_coeff)
         self.gramreg_coeff = float(gramreg_coeff)
         self.flow_coeff = float(flow_coeff)
+        self.obs_coeff = float(obs_coeff)
         self.enable_subspace_flow = bool(enable_subspace_flow)
+        self.use_kalman_minimum_realization = bool(use_kalman_minimum_realization)
+        self.obs_mp_safety = float(obs_mp_safety)
         self.step_stride = int(step_stride)
         self.image_key = image_key
 
@@ -286,13 +300,32 @@ class LeRobotGramRegWorldModel(nn.Module):
             nn.SiLU(),
             nn.Linear(hidden_dim, self.action_dim),
         )
-        self.gramreg = SupplyCoupledBalancedGramReg(
-            horizon=horizon,
-            nullspace_weight=nullspace_weight,
-            ctrl_threshold_rel=ctrl_threshold_rel,
-            supply_weight=supply_weight,
-            min_var_per_ctrl_dim=min_var_per_ctrl_dim,
+        # Linear causal action-observability head `E[a_t | z_t]`: encourages linear encoding of pre-contact
+        # passive manipulands (`B_z = 0` pre-grasp) without nonlinear memorization of static background clutter.
+        self.obs_action_head = nn.Linear(self.latent_dim, self.action_dim)
+        self.gramreg: KalmanMinimalGramReg | SupplyCoupledBalancedGramReg = (
+            KalmanMinimalGramReg(
+                horizon=horizon,
+                nullspace_weight=nullspace_weight,
+                ctrl_threshold_rel=ctrl_threshold_rel,
+                obs_mp_safety=obs_mp_safety,
+                supply_weight=supply_weight,
+                min_var_per_ctrl_dim=min_var_per_ctrl_dim,
+            )
+            if self.use_kalman_minimum_realization
+            else SupplyCoupledBalancedGramReg(
+                horizon=horizon,
+                nullspace_weight=nullspace_weight,
+                ctrl_threshold_rel=ctrl_threshold_rel,
+                supply_weight=supply_weight,
+                min_var_per_ctrl_dim=min_var_per_ctrl_dim,
+            )
         )
+        self.register_buffer("ctrl_basis_full", torch.eye(self.latent_dim, dtype=torch.float32))
+        self.register_buffer("active_ctrl_dim", torch.tensor(self.latent_dim, dtype=torch.long))
+        self.register_buffer("task_basis_full", torch.eye(self.latent_dim, dtype=torch.float32))
+        self.register_buffer("active_task_dim", torch.tensor(self.latent_dim, dtype=torch.long))
+        self.register_buffer("task_basis_initialized", torch.tensor(False, dtype=torch.bool))
         self.subspace_flow: GramianSubspaceFlowPredictor | None = (
             GramianSubspaceFlowPredictor(
                 latent_dim=self.latent_dim,
@@ -365,6 +398,55 @@ class LeRobotGramRegWorldModel(nn.Module):
         assert self._encoder_fn is not None
         return self._encoder_fn(x)
 
+    @property
+    def ctrl_basis(self) -> Tensor:
+        """Directly motor-actuated orthonormal subspace `U_ctrl [D, d_ctrl]`."""
+        d_c = int(self.active_ctrl_dim.item())
+        return self.ctrl_basis_full[:, :d_c]
+
+    @property
+    def task_basis(self) -> Tensor:
+        """Active orthonormal task subspace `U_task [D, d_task]` (`U_ctrl U U_obs` in `v1.0.0`)."""
+        d_cur = int(self.active_task_dim.item())
+        return self.task_basis_full[:, :d_cur]
+
+    @torch.no_grad()
+    def refresh_task_basis(self, z_t: Tensor, action_norm: Tensor, z_next: Tensor) -> int:
+        """Estimate and Procrustes-update `U_ctrl` and `U_task` (`span(U_ctrl U U_obs)` when Kalman enabled)."""
+        if z_t.shape[0] < max(16, self.action_dim + 4):
+            return int(self.active_task_dim.item())
+        if self.use_kalman_minimum_realization:
+            u_new, u_ctrl_new, _, k_diag = infer_kalman_task_subspace(
+                z_t,
+                action_norm,
+                z_next,
+                horizon=self.horizon,
+                obs_mp_safety=self.obs_mp_safety,
+            )
+            d_ctrl_new = int(k_diag.controllable_rank)
+            d_new = int(k_diag.minimal_task_rank)
+        else:
+            u_new, c_diag = infer_controllable_subspace(z_t, action_norm, z_next, horizon=self.horizon)
+            u_ctrl_new = u_new
+            d_ctrl_new = int(c_diag.inferred_rank)
+            d_new = d_ctrl_new
+
+        uc_f = u_ctrl_new.to(device=self.ctrl_basis_full.device, dtype=torch.float32)
+        if bool(self.task_basis_initialized.item()) and int(self.active_ctrl_dim.item()) == d_ctrl_new:
+            uc_f, _ = align_subspace_procrustes(uc_f, self.ctrl_basis_full[:, :d_ctrl_new])
+        self.ctrl_basis_full.zero_()
+        self.ctrl_basis_full[:, :d_ctrl_new].copy_(uc_f)
+        self.active_ctrl_dim.fill_(d_ctrl_new)
+
+        u_new_f = u_new.to(device=self.task_basis_full.device, dtype=torch.float32)
+        if bool(self.task_basis_initialized.item()) and int(self.active_task_dim.item()) == d_new:
+            u_new_f, _ = align_subspace_procrustes(u_new_f, self.task_basis_full[:, :d_new])
+        self.task_basis_full.zero_()
+        self.task_basis_full[:, :d_new].copy_(u_new_f)
+        self.active_task_dim.fill_(d_new)
+        self.task_basis_initialized.fill_(True)
+        return d_new
+
     def encode_images(self, img_01: Tensor) -> Tensor:
         """Encode `[B, 3, H, W]` images into controllable latents `z_t [B, D]`."""
         z, _ = self.encode_with_pre_projector(img_01)
@@ -397,16 +479,34 @@ class LeRobotGramRegWorldModel(nn.Module):
 
         a_idm_pred = self.idm_head(torch.cat([z_t, z_next - z_t], dim=-1))
         loss_idm = F.mse_loss(a_idm_pred, a_norm)
+        loss_obs = (
+            F.mse_loss(self.obs_action_head(z_t), a_norm)
+            if (self.use_kalman_minimum_realization and self.obs_coeff > 0.0)
+            else torch.zeros((), device=z_t.device, dtype=torch.float32)
+        )
 
+        obs_rank_g = 0
+        task_rank_g = self.latent_dim
         if enable_gramreg and bsz >= 12:
             h_slice = h_t[:, : min(h_t.shape[1], 32)]
-            loss_gram, gram_diag = self.gramreg(z_t, a_norm, z_next, h_t=h_slice, return_diagnostics=True)
-            eff_rank = float(gram_diag.gramreg_diag.effective_rank)
-            ctrl_rank_g = int(gram_diag.gramreg_diag.controllable_rank)
+            if isinstance(self.gramreg, KalmanMinimalGramReg):
+                loss_gram, k_diag = self.gramreg(z_t, a_norm, z_next, h_t=h_slice, return_diagnostics=True)
+                eff_rank = float(k_diag.effective_rank)
+                ctrl_rank_g = int(k_diag.controllable_rank)
+                obs_rank_g = int(k_diag.observable_object_rank)
+                task_rank_g = int(k_diag.minimal_task_rank)
+            else:
+                loss_gram, gram_diag = self.gramreg(z_t, a_norm, z_next, h_t=h_slice, return_diagnostics=True)
+                eff_rank = float(gram_diag.gramreg_diag.effective_rank)
+                ctrl_rank_g = int(gram_diag.gramreg_diag.controllable_rank)
+                task_rank_g = ctrl_rank_g
         else:
             loss_gram = 1.0e-2 * (z_t.to(dtype=torch.float32) ** 2).mean()
             eff_rank = 0.0
             ctrl_rank_g = self.latent_dim
+
+        if update_subspace and bsz >= max(24, self.action_dim + 6):
+            task_rank_g = self.refresh_task_basis(z_t.detach(), a_norm.detach(), z_next.detach())
 
         if self.subspace_flow is not None:
             loss_flow, flow_diag = self.subspace_flow.flow_matching_loss(
@@ -427,6 +527,7 @@ class LeRobotGramRegWorldModel(nn.Module):
             + self.idm_coeff * loss_idm
             + self.gramreg_coeff * loss_gram
             + self.flow_coeff * loss_flow
+            + self.obs_coeff * loss_obs
         )
         return LeRobotWorldModelOutput(
             loss=total,
@@ -437,6 +538,8 @@ class LeRobotGramRegWorldModel(nn.Module):
             inferred_controllable_rank=inf_rank,
             effective_rank=eff_rank,
             controllable_rank_gramreg=ctrl_rank_g,
+            observable_object_rank=obs_rank_g,
+            minimal_task_rank=task_rank_g,
         )
 
     def forward_lerobot_batch(
@@ -468,9 +571,13 @@ class LeRobotGramRegWorldModel(nn.Module):
     @torch.no_grad()
     def predict_goal_action(self, img_curr: Tensor, img_goal: Tensor) -> Tensor:
         """Sub-millisecond search-free visual goal-to-action inference in native `LeRobot` action units."""
-        z_curr = self.encode_images(img_curr)
-        z_goal = self.encode_images(img_goal)
-        a_norm = self.idm_head(torch.cat([z_curr, z_goal - z_curr], dim=-1))
+        z_curr = self.encode_images(img_curr).to(dtype=torch.float32)
+        z_goal = self.encode_images(img_goal).to(dtype=torch.float32)
+        delta = z_goal - z_curr
+        if bool(self.task_basis_initialized.item()):
+            ub_c = self.ctrl_basis.to(device=z_curr.device)
+            delta = (delta @ ub_c) @ ub_c.T
+        a_norm = self.idm_head(torch.cat([z_curr, delta], dim=-1))
         return self.action_normalizer.denormalize(a_norm)
 
     @torch.no_grad()
@@ -485,17 +592,29 @@ class LeRobotGramRegWorldModel(nn.Module):
         num_iters: int = 2,
         generator: torch.Generator | None = None,
     ) -> Tensor:
-        """Plan goal-reaching action `[B, action_dim]` in `U_ctrl` via Cross-Entropy Method, seeded by `idm_head`."""
+        """Plan goal-reaching action `[B, action_dim]` via Cross-Entropy Method, seeded by `idm_head`."""
         z_curr = self.encode_images(img_curr).to(dtype=torch.float32)
         z_goal = self.encode_images(img_goal).to(dtype=torch.float32)
         bsz = z_curr.shape[0]
-        idm_seed = self.idm_head(torch.cat([z_curr, z_goal - z_curr], dim=-1))  # [B, m]
+        if bool(self.task_basis_initialized.item()):
+            ub_c: Tensor | None = self.ctrl_basis.to(device=z_curr.device)
+            ub_cost: Tensor | None = (
+                ub_c if horizon <= 1 else self.task_basis.to(device=z_curr.device)
+            )
+        elif self.subspace_flow is not None:
+            ub_c = self.subspace_flow.anchor.u_basis.to(device=z_curr.device)
+            ub_cost = ub_c
+        else:
+            ub_c = None
+            ub_cost = None
+
+        delta_seed = ((z_goal - z_curr) @ ub_c) @ ub_c.T if ub_c is not None else (z_goal - z_curr)
+        idm_seed = self.idm_head(torch.cat([z_curr, delta_seed], dim=-1))  # [B, m]
 
         mu = idm_seed.unsqueeze(1).unsqueeze(2).expand(bsz, 1, horizon, self.action_dim).clone()
         std = torch.full_like(mu, 0.75)
 
-        ub = self.subspace_flow.anchor.u_basis.to(device=z_curr.device) if self.subspace_flow is not None else None
-        g_proj = (z_goal @ ub) if ub is not None else z_goal
+        g_proj = (z_goal @ ub_cost) if ub_cost is not None else z_goal
 
         for _ in range(max(1, num_iters)):
             noise = torch.randn(
@@ -511,7 +630,7 @@ class LeRobotGramRegWorldModel(nn.Module):
             for h_i in range(horizon):
                 z_roll = self.predictor(z_roll, cands[:, :, h_i, :].reshape(bsz * num_samples, self.action_dim))
             z_end = z_roll.reshape(bsz, num_samples, self.latent_dim)
-            end_proj = (z_end @ ub) if ub is not None else z_end
+            end_proj = (z_end @ ub_cost) if ub_cost is not None else z_end
             costs = ((end_proj - g_proj.unsqueeze(1)) ** 2).sum(dim=-1)  # [B, M]
             k_el = min(num_elites, num_samples)
             elite_idx = torch.topk(costs, k=k_el, dim=-1, largest=False).indices  # [B, k_el]

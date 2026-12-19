@@ -1,11 +1,13 @@
 # jepa-gramreg
 
-Controllability-Gramian spectral regularization, BatchNorm-free supply-demand coupling, multi-chart manifold atlases, Procrustes-anchored subspace conditional flow matching, Noisy-TV-immune online intrinsic exploration, Marchenko-Pastur automatic controllable rank inference, Hugging Face `LeRobot` camera world models, pretrained ViT micro-adapters, and diagnostic drift triggers for Joint-Embedding Predictive Architecture (JEPA) world models.
+Kalman minimal-realization (Controllability + Observability Gramian) spectral regularization, BatchNorm-free supply-demand coupling, multi-chart manifold atlases, Procrustes-anchored subspace conditional flow matching, Noisy-TV-immune online intrinsic exploration, Marchenko-Pastur automatic rank inference, Hugging Face `LeRobot` camera world models, pretrained ViT micro-adapters, and diagnostic drift triggers for Joint-Embedding Predictive Architecture (JEPA) world models.
 
+[![CI](https://github.com/TPFLegionaire/jepa-gramre/actions/workflows/ci.yml/badge.svg)](https://github.com/TPFLegionaire/jepa-gramre/actions/workflows/ci.yml)
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/TPFLegionaire/jepa-gramre/blob/main/notebooks/jepa_gramreg_quickstart.ipynb)
 [![Zenodo DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25316851.svg)](https://doi.org/10.5281/zenodo.25316851)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Lean 4.36.0](https://img.shields.io/badge/Lean-4.36.0%20(11%20theorems%2C%200%20sorry%2C%200%20custom%20axioms)-blue.svg)](lean/)
-[![Version](https://img.shields.io/badge/Release-v0.9.0-16a34a.svg)](pyproject.toml)
+[![Lean 4.36.0](https://img.shields.io/badge/Lean-4.36.0%20(12%20theorems%2C%200%20sorry%2C%200%20custom%20axioms)-blue.svg)](lean/)
+[![Version](https://img.shields.io/badge/Release-v1.0.0-16a34a.svg)](pyproject.toml)
 [![Hugging Face Space](https://img.shields.io/badge/Hugging%20Face%20Space-Live%20Explorer-f59e0b.svg)](https://huggingface.co/spaces/ManuelBoissiere/jepa-gramreg)
 
 <p align="center">
@@ -21,7 +23,7 @@ Controllability-Gramian spectral regularization, BatchNorm-free supply-demand co
 
 Self-supervised world models predict future states in an abstract embedding space rather than reconstructing every camera pixel. To stop the encoder from collapsing every input to the same constant vector, standard libraries add an isotropic variance and covariance penalty (`VICReg` or `SIGReg`) that forces every embedding axis to have equal unit variance ($\Sigma_z \to I_D$).
 
-Equal variance works well for static image classification, but breaks continuous physical control across nine distinct failure walls, which `jepa-gramreg` resolves across nine modular releases:
+Equal variance works well for static image classification, but breaks continuous physical control across ten distinct failure walls, which `jepa-gramreg` resolves across ten modular releases:
 
 1. **Unstable balance under visual clutter (`v0.1.0` `BalancedGramReg`):** An unstable tilt grows exponentially over $H$ prediction steps, so forcing unit variance forces the encoder to shrink small initial tilt angles exponentially by $|\lambda_{\max}|^{-H}$ while giving background clutter equal variance. `BalancedGramReg` shapes latent covariance toward a floor-anchored, log-tempered **Controllability Gramian** $\Sigma_{\text{Gram}} = U_{\text{ctrl}} \operatorname{diag}(w) U_{\text{ctrl}}^\top$ and quenches uncontrollable distractor nullspaces ($\ker W_H$).
 2. **Dead-end detours and mid-episode disturbances (`v0.2.0` `WaypointAdapter` + `BlockSumRoundTripDriftTrigger`):** Fast `<0.5 ms` action operators get trapped inside U-shaped dead-end walls, while querying a global reachability graph at every step is computationally expensive (e.g., `16 s/move` for 320-rollout CEM on local GPUs). `WaypointAdapter` tracks episode-start topological waypoints at `<0.2 ms` per step and uses identifiable $k$-step action block-sums to re-query the global graph only when an external shove or dynamic obstacle deflects the agent (`90.8%` RGB goal reach at **`5.0x` fewer global planner calls**), with `v0.4.0` component-level diagnosis separating **encoder OOD visual shifts** from **predictor physical force shifts**.
@@ -35,6 +37,11 @@ Equal variance works well for static image classification, but breaks continuous
 7. **Autonomous Noisy-TV-immune online world-model exploration (`v0.7.0` `GramianCuriosityExplorer` + `gramian_curiosity_reward`, `Theorem 10`):** Online world models that explore by chasing ambient latent prediction error (`ICM`, `RND`, `Plan2Explore` in $\mathbb{R}^D$) get hijacked whenever an uncontrollable background region produces high stochastic or broadcast entropy (**Theorem 10**). `ProcrustesSubspaceAnchor` estimates an $O(D)$-rotationally-invariant Signal-to-Innovation-Noise Gramian $W_{\text{SNR}} = M W_H(\hat{A}, \hat{B}) M$ with $M = (\Sigma_{\text{resid}} + \tau^2 I_D)^{-1/2}$, while `GramianCuriosityExplorer` restricts ensemble Shannon epistemic information gain $\frac{1}{2}\log(1 + \operatorname{Var}_{\text{epist}} / (\hat{\sigma}_{\text{aleatoric}}^2 + 10^{-3}))$ and kinetic-gated Mahalanobis + RBF visitation novelty strictly to $U_{\text{ctrl}}$ (`0` intrinsic reward assigned to $\ker W_H$). Across 5 seeds on a `16D` two-regime Noisy-TV plant, `GramianCuriosityExplorer` cuts Noisy-TV trapping from `70.4%` (`Ambient`) to `33.2%`, lifts workspace coverage from `25.0%` (`Random`) and `41.1%` (`Ambient`) to **`71.1%`**, and lifts zero-shot outer-room goal reaching from **`0.0%` (`Random` and `Ambient`) to `72.8%`**. On real pretrained Meta `DINOv2-S/14` (`140×140` 4-quadrant visual arena with a `21.0x`-entropy broadcast Noisy-TV corner), it cuts TV dwell **`2.24x`** (`21.1%` vs `47.2%`), expands 4-quadrant visual coverage to **`82.2%`**, and reaches **`96.2% ± 5.0%`** zero-shot shifted-background outer-room visual goals vs `32.5% ± 28.9%` (`Ambient`, where TV addiction degrades control below `57.5%` `Random`).
 8. **Zero-hint automatic controllable rank discovery, ambient-frame visitation memory, and live Hugging Face Space (`v0.8.0` `infer_controllable_subspace(..., subspace_dim=None)`, `Theorem 11`):** Early subspace modules required knowing the robot's controllable dimension `subspace_dim` in advance, and storing ring-buffer novelty coordinates in old subspace frames drifted when $U_{\text{ctrl}}$ rotated online. `infer_controllable_subspace` fits $O(D)$-invariant state-whitened dynamics, pulls studentized $W_{\text{SNR}}$ eigenvectors back to ambient space via `QR(M @ U_SNR)`, thresholds against the Marchenko-Pastur Wishart noise edge plus adjusted directional $R^2$ (**Theorem 11**), and stores `visited_ambient_ring` in raw ambient latents with automatic re-projection on every basis update. On the `16D` Noisy-TV plant with `subspace_dim=None`, it discovers the exact `2D` controllable rank across all `5/5` seeds (`[2, 2, 2, 2, 2]`), eliminates `v0.7.0`'s single-seed burst outlier (`seed 53`: `0.0%` to **`97.2%`**), lifts 5-seed outer-room reach to **`92.2%` vs `1.7%` matched Ambient**, cuts TV trapping **`6.3x`** (`11.5%` vs `72.1%`), and powers the live [Hugging Face Space explorer](https://huggingface.co/spaces/ManuelBoissiere/jepa-gramreg).
 9. **Turnkey Hugging Face `LeRobot` camera world models and 14-DoF bimanual manipulation scaling (`v0.9.0` `LeRobotGramRegWorldModel` + `min_var_per_ctrl_dim`):** Real `LeRobot` datasets concatenate multi-episode Parquet chunks across heterogeneous physical action units (`[12..510]` pixels in `lerobot/pusht_image` vs `[-1.5, 1.5]` joint radians in 14-DoF bimanual `ALOHA`) and mix large-sweep shoulder joints with `1.5`-pixel fine wrist/gripper motions. `extract_lerobot_transition_batch` filters `episode_index` and `next.done` boundaries automatically, `LeRobotActionNormalizer` persists unit statistics in `state_dict`, and `SupplyCoupledBalancedGramReg(min_var_per_ctrl_dim=0.85, ctrl_threshold_rel=1e-4)` scales target controllable trace with active DoF while protecting `1:50` fine gripper modes. Across 5 seeds on real recorded human episodes held out strictly by `episode_index` under unseen shifted goal backgrounds, `LeRobotGramRegWorldModel` lifts Shifted-BG Latent-MPC Top-1 human action retrieval **`17.7x` over `LeWM` (`AvgPool + SIGReg`)** on `lerobot/pusht_image` (`67.1%` vs `3.8%`, MPC $R^2 = 0.951 \pm 0.005$ vs $-1.209$) while cutting true paired-frame background nuisance **`12.2x` below a matched `Spotlight + SIGReg + IDM` ablation** (`2.0%` vs `24.3%`, and `49.2x` below `LeWM` `98.5%`), and lifts 14-DoF bimanual `lerobot/aloha_sim_insertion_human_image` Latent-MPC Top-1 **`3.74x` over `LeWM`** (`22.8%` vs `6.1%`, MPC $R^2 = +0.505$ vs $-0.633$, `7.6%` vs `70.7%` background nuisance) while auto-discovering the bimanual controllable rank (`[17, 14, 13, 16, 15]`, mean `15.0`) with `subspace_dim=None`.
+10. **Kalman minimal-realization controllability-observability duality and closed-loop `LeRobot` physics execution (`v1.0.0` `KalmanMinimalGramReg` + `infer_kalman_task_subspace`, `Theorem 12`):** Prior to gripper contact, resting tabletop objects (such as a peg, socket, or block before grasp) have zero immediate motor derivative ($B_z = 0$), causing pure Controllability-Gramian masking ($W_H$) to discard passive task targets (`0.4%` 2-stage reach, `Peg+Socket R² = -0.006`). Drawing on Kalman's (1960) minimal-realization duality, `KalmanMinimalGramReg` augments $U_{\text{ctrl}}$ with orthogonal directions in $U_{\text{ctrl}}^\perp$ whose canonical squared correlation with residualized policy/contact innovations exceeds the Wachter/Marchenko-Pastur extreme-value null edge (**Theorem 12**), quenching only the true distractor nullspace $\ker W_H \cap \ker O_H$. Across 5 seeds on a `16D` $O(16)$-mixed 2-stage pre-contact Pick-and-Insert benchmark ($K = 26$ few-shot adaptation under shifted background clutter), `KalmanMinimalGramReg` discovers the exact `ctrl = 2, obs = 4 -> minimal_task_rank = 6` across all `5/5` seeds, lifts 2-stage Pick-and-Insert success from **`0.4%` (`v0.9.0` pure $W_H$), `11.2%` (`LeWM`), and `11.8%` (`SIGReg + IDM`) to `76.0% ± 22.6%`** (`Peg+Socket R² = +0.972`), and cuts background nuisance **`76.5x` below `SIGReg + IDM`** (`1.2%` vs `91.8%`). On live 22-step closed-loop `DINOv2-S/14` `pymunk` `PushT` physics rollouts driving turnkey `LeRobotGramRegWorldModel.plan_action_cem` toward unseen shifted-room goal images, separating `ctrl_basis` ($U_{\text{ctrl}}$ for 1-step motor impulses) from `task_basis` ($U_{\text{ctrl}} \oplus U_{\text{obs}}$ for state) reaches **`41.2% ± 6.0%` Shapely IoU** vs `31.3%` (`Spotlight + SIGReg + IDM`) and `20.5%` (`LeWM`), cuts shifted-room background nuisance **`8.9x` below `Spotlight + SIGReg`** (`4.8%` vs `42.8%`, `99.4%` `LeWM`), and lifts resting T-block subspace $R^2$ from `-0.030` (`v0.9.0`) to `+0.258` (up to `+0.687`).
+
+<p align="center">
+  <img src="docs/assets/card13_v10_kalman_minimal_realization.png" alt="v1.0.0 5-seed RTX 3090 Kalman Minimal-Realization and Closed-Loop DINOv2 LeRobot benchmarks: (A) 16D O(16) 2-stage pre-contact Pick-and-Insert reaching 76.0% vs 0.4% pure W_H and 11.8% SIGReg+IDM with exact 2+4=6 task rank, (B) live 22-step closed-loop DINOv2 PushT rollouts, and (C) 8.9x to 76.5x lower paired-frame background nuisance variance" width="900" />
+</p>
 
 <p align="center">
   <img src="docs/assets/card12_v09_lerobot_benchmarks.png" alt="v0.9.0 5-seed RTX 3090 Hugging Face LeRobot benchmarks on real recorded human episodes: (A) lerobot/pusht_image Shifted-BG Latent-MPC Top-1 action retrieval, (B) 14-DoF bimanual ALOHA peg insertion Latent-MPC Top-1 retrieval, and (C) 12.2x to 49.2x lower true paired-frame background nuisance variance share" width="900" />
@@ -150,9 +157,19 @@ Real robot datasets on Hugging Face `LeRobot` bring three practical headaches th
   <img src="docs/assets/card12_lerobot_aloha_pusht_spotlight.gif" alt="Real recorded Hugging Face LeRobot human-teleoperated datasets under moving video background clutter with DINOv2 GramReg Spotlight overlays: lerobot/pusht_image (left) and 14-DoF bimanual ALOHA peg-in-socket insertion (right)" width="620" />
 </p>
 
+### 10. Seeing the peg on the table before your fingers touch it (`KalmanMinimalGramReg`, `v1.0.0`)
+
+Suppose your robot arm sits six inches above a table holding a resting red peg and a resting blue socket while a television flashes behind the table. Before your fingers actually touch the peg, wiggling your elbow moves your *hand*, not the peg (`B_peg = 0`). A purely motor-driven filter (`W_H` alone) notices that wiggling the motors does not move the peg yet, so it treats the resting peg just like the background television and erases it (`0.4%` pick-and-insert success).
+
+Rudolf Kalman showed in 1960 that a physical system's true minimal state combines what you can **control** (`W_H`: your arm joints) with what is causally **observable** in how a skilled operator steers toward the task (`O_H`: the peg and socket that guide the hand's trajectory and trigger future contact forces). `KalmanMinimalGramReg` (**Theorem 12**) tests the non-motor directions against random-matrix correlation noise (`Wachter / Marchenko-Pastur` edge): the peg and socket light up strongly (`rank = 2 + 4 = 6`, `76.0%` shifted-background pick-and-insert success), while the television stays independent of both your motors and your task (`1.2%` background nuisance) and gets quenched cleanly.
+
+<p align="center">
+  <img src="docs/assets/card13_v10_closedloop_pusht.gif" alt="Live 22-step closed-loop DINOv2-S/14 pymunk PushT rollouts in native LeRobot pixel units toward unseen shifted-room goal images: LeWM AvgPool+SIGReg (left) vs v1.0.0 LeRobotGramRegWorldModel with Kalman W+O (right)" width="620" />
+</p>
+
 ## Formal vs. empirical scope
 
-To keep machine-checked algebra separate from non-convex deep-learning experiments, the table below lists what the Lean 4.36.0 kernel proves (`11` theorems, `0 sorry`, `0 native_decide`, `0` custom axioms, `-DwarningAsError=true`; full index in [`lean/declarations.tsv`](lean/declarations.tsv)) versus what PyTorch benchmarks measure.
+To keep machine-checked algebra separate from non-convex deep-learning experiments, the table below lists what the Lean 4.36.0 kernel proves (`12` theorems, `0 sorry`, `0 native_decide`, `0` custom axioms, `-DwarningAsError=true`; full index in [`lean/declarations.tsv`](lean/declarations.tsv)) versus what PyTorch benchmarks measure.
 
 | Claim or property | Verification method | Exact assumptions and scope | Source files |
 | :--- | :--- | :--- | :--- |
@@ -167,15 +184,37 @@ To keep machine-checked algebra separate from non-convex deep-learning experimen
 | **Theorem 9 (`v0.6`):** Across any symmetric contact bifurcation $\{z_0 + \Delta, z_0 - \Delta\}$ ($\Delta \neq 0$), deterministic L2 risk decomposes identically as $2(\hat{z} - z_0)^2 + 2\Delta^2$, uniquely forcing midpoint collapse $\hat{z}^* = z_0$ with positive dead-zone error $2\Delta^2 > 0$, whereas a branch-resolved flow achieves $0$ branch error and restricting Flow Matching to $U_{\text{ctrl}}$ strictly lowers rollout error vs. ambient flow across $K_{\text{null}} > 0$ distractor channels ($\varepsilon_{\text{null}} < v_{\text{null}}$). | **Lean 4.36.0 kernel** (`0 sorry`, `0` custom axioms, core `Int`) | Symmetric two-branch contact split and $d_{\text{ctrl}} + K_{\text{null}}$ subspace error decomposition. | [`lean/SubspaceFlowStatement.lean`](lean/SubspaceFlowStatement.lean), [`lean/SubspaceFlowProof.lean`](lean/SubspaceFlowProof.lean) |
 | **Theorem 10 (`v0.7`):** Under orthogonal decomposition $\mathbb{R}^{1 + K_{\text{null}}} = U_{\text{ctrl}} \oplus \ker W_H$, ambient prediction-error curiosity is strictly hijacked by a zero-learnability Noisy-TV action whenever $K_{\text{null}} \cdot \text{tv\_noise} > \delta_{\text{frontier}}$, whereas Controllability-Gramian-projected curiosity assigns exact `0` reward to $\ker W_H$ (`= 0` at `ctrl_err = 0`) and strictly reverses action selection toward the unvisited controllable frontier ($\delta_{\text{frontier}} > 0$). | **Lean 4.36.0 kernel** (`0 sorry`, `0` custom axioms, core `Int`) | Orthogonal $U_{\text{ctrl}} \oplus \ker W_H$ prediction-residual decomposition with $K_{\text{null}} > 0$. | [`lean/CuriosityStatement.lean`](lean/CuriosityStatement.lean), [`lean/CuriosityProof.lean`](lean/CuriosityProof.lean) |
 | **Theorem 11 (`v0.8`):** Across any SNR-studentized spectrum where controllable modes exceed the Marchenko-Pastur Wishart upper edge and null modes lie at or below it ($\lambda_{\text{ctrl}} > \tau_{\text{MP}} \ge \lambda_{\text{null}}$), threshold classification recovers exact controllable rank with zero false positives and zero false negatives; moreover, storing visitation memory in raw ambient coordinates and re-projecting on basis updates preserves exact isometric distances under orthogonal basis rotations ($U^\top U = I$), whereas stale subspace coordinates incur cross-term drift. | **Lean 4.36.0 kernel** (`0 sorry`, `0` custom axioms, core `Int`) | Discrete SNR spectral separation across $\tau_{\text{MP}}$ and $2\times 2$ integer orthogonal basis rotation identity. | [`lean/AutoRankStatement.lean`](lean/AutoRankStatement.lean), [`lean/AutoRankProof.lean`](lean/AutoRankProof.lean) |
+| **Theorem 12 (`v1.0`):** Prior to gripper contact, any passive task manipuland with zero immediate motor derivative ($w_{\text{obj}} \le \tau_w$) and positive causal policy/contact observability ($o_{\text{obj}} > \tau_o$) is discarded by pure controllability masking (incurring strictly positive pre-contact grasping regret $c_{\text{obj}}^2 v_{\text{obj}} > 0$), whereas Kalman minimal-realization duality ($(w > \tau_w) \lor (o > \tau_o)$) retains actuated joints, rescues pre-contact task objects ($0$ grasping regret), rejects true $\ker W_H \cap \ker O_H$ clutter, and strictly lowers shifted-background planning noise vs. isotropic `SIGReg`. | **Lean 4.36.0 kernel** (`0 sorry`, `0` custom axioms, core `Int`) | Discrete Kalman controllability-observability predicate duality and $k_{\text{null}}$-channel planning-noise inequality. | [`lean/KalmanStatement.lean`](lean/KalmanStatement.lean), [`lean/KalmanProof.lean`](lean/KalmanProof.lean) |
+| **Kalman minimal-realization & closed-loop `DINOv2` `LeRobot` execution (`v1.0.0`) across 5 seeds:** **`76.0% ± 22.6%`** vs `0.4%` (`v0.9` pure $W_H$), `11.8%` (`SIGReg+IDM`), and `11.2%` (`LeWM`) on `16D` $O(16)$-mixed 2-stage pre-contact Pick-and-Insert (`Peg+Socket R² = +0.972` vs `-0.006`, **`1.2%` vs `91.8%` nuisance**, exact `ctrl=2, obs=4 -> 6` ranks on `5/5` seeds), and **`41.2% ± 6.0%`** vs `31.3%` (`Spotlight+SIGReg`) and `20.5%` (`LeWM`) closed-loop `DINOv2-S/14` `PushT` Shapely IoU (**`4.8%` vs `42.8%` and `99.4%` shifted-room nuisance**, resting block subspace $R^2$ lifted from `-0.030` to `+0.258`). | **Empirical PyTorch + DINOv2 + Pymunk** (RTX 3090, 5 seeds: `11, 23, 37, 53, 71`) | Full SVD $U_{\text{ctrl}}^\perp$ complement, Wachter/MP canonical observability edge, continuous Lyapunov dead-zone whitening, and non-periodic shifted-room goal images. | [`src/jepa_gramreg/gramreg.py`](src/jepa_gramreg/gramreg.py), [`benchmarks/v10_kalman_and_closedloop_benchmarks.py`](benchmarks/v10_kalman_and_closedloop_benchmarks.py), [`results/v10_kalman_benchmark_results.json`](results/v10_kalman_benchmark_results.json) |
 | **Hugging Face `LeRobot` real recorded manipulation (`v0.9.0`, `lerobot/pusht_image` + 14-DoF bimanual `ALOHA`) across 5 seeds:** `67.1%` vs `3.8%` (`17.7x` `LeWM`) Shifted-BG Latent-MPC Top-1 action retrieval (`MPC R² = 0.951 ± 0.005`, **`2.0%` vs `24.3%` `Spotlight+SIGReg` and `98.5%` `LeWM` background nuisance**) on `pusht_image`, and `22.8%` vs `6.1%` (`3.74x` `LeWM`, `MPC R² = +0.505` vs `-0.633` `LeWM` / `+0.345` `A²-JEPA`, `7.6%` vs `70.7%` nuisance) on 14-DoF bimanual `ALOHA`, with `subspace_dim=None` auto-discovering rank `4` (`PushT`) and mean `15.0` (`14-DoF ALOHA`). | **Empirical PyTorch + DINOv2 + LeRobot Parquet** (RTX 3090, 5 seeds: `11, 23, 37, 53, 71`) | Strict `episode_index` held-out split (`160/45` `PushT`, `10/4` `ALOHA`), unseen shifted goal backgrounds ($A_{\text{goal}} \neq A_{\text{curr}}$), 4-way ablated against `Spotlight + SIGReg + IDM`. | [`src/jepa_gramreg/lerobot.py`](src/jepa_gramreg/lerobot.py), [`benchmarks/v09_lerobot_benchmarks.py`](benchmarks/v09_lerobot_benchmarks.py), [`results/v09_lerobot_benchmark_results.json`](results/v09_lerobot_benchmark_results.json) |
 | **Zero-hint automatic controllable rank discovery (`v0.8.0`, `subspace_dim=None`) across 5 seeds:** recovers exact rank `[2, 2, 2, 2, 2]` on the `16D` Noisy-TV plant, eliminates `seed 53`'s localized burst failure (`0.0%` to `97.2%`), lifts 5-seed outer-room reach to **`92.2%` vs `1.7%` matched Ambient**, and cuts Noisy-TV dwell **`6.3x`** (`11.5%` vs `72.1%`), with `25/25` (`100%`) synthetic rank recovery across $d \in \{1, 2, 3, 5\}$ and `1.24e-14` $O(16)$ rotational invariance. | **Empirical PyTorch** (RTX 3090 & CPU verification) | State-whitened OLS + precision pullback `QR(M @ U_SNR)` + Marchenko-Pastur edge & adjusted directional-$R^2$ filter. | [`src/jepa_gramreg/subspace_flow.py`](src/jepa_gramreg/subspace_flow.py), [`tests/test_v08_autorank_and_hardening.py`](tests/test_v08_autorank_and_hardening.py) |
 | **`GramianCuriosityExplorer` (`v0.7`) autonomous online exploration on 16D Noisy-TV plant & `DINOv2-S/14` visual arena across 5 seeds:** `72.8%` vs `0.0%` (`Random` and `Ambient`) 16D outer-room reach (`33.2%` vs `70.4%` TV trap, `71.1%` vs `25.0%` coverage) and **`96.2% ± 5.0%`** vs `32.5%` `Ambient` / `57.5%` `Random` `DINOv2-S/14` shifted-BG outer-room visual reach (`21.1%` vs `47.2%` TV steps, `XY R² = 0.973`). | **Empirical PyTorch + DINOv2** (RTX 3090, 5 seeds: `11, 23, 37, 53, 71`) | $O(D)$-invariant $W_{\text{SNR}} = M W_H M$, studentized Shannon epistemic ensemble + kinetic-gated Mahalanobis/RBF novelty in $U_{\text{ctrl}}$. | [`benchmarks/v07_gramian_curiosity_benchmarks.py`](benchmarks/v07_gramian_curiosity_benchmarks.py), [`results/v07_gramian_curiosity_results.json`](results/v07_gramian_curiosity_results.json) |
 | **`GramianSubspaceFlowPredictor` (`v0.6`) on 16D bifurcation corridor & `DINOv2-S/14` Dual-Dock `PushT` across 5 seeds:** `44.8%` vs `5.6%` (`8.0x`) safe corridor reach (`17.6%` vs `88.0%` crash, `0.00000` nullspace spread) and `45.1%` vs `15.5%` (`2.91x`) Shapely Dual-Dock `PushT` IoU (`0.266` vs `0.736` Chamfer). | **Empirical PyTorch + DINOv2 + Pymunk** (RTX 3090, 5 seeds: `11, 23, 37, 53, 71`) | `12`-step Heun Rectified Flow ODE inside Procrustes-anchored $U_{\text{ctrl}}$ (`d=2` corridor, `d=5` `PushT`). | [`benchmarks/v06_subspace_flow_benchmarks.py`](benchmarks/v06_subspace_flow_benchmarks.py), [`results/v06_subspace_flow_results.json`](results/v06_subspace_flow_results.json) |
 | **Pretrained Meta `DINOv2-S/14` (`Apache-2.0`) on 3D MuJoCo `dm_control` & `pymunk` `PushT` across 5 seeds (`v0.5`):** `719.4 / 1000` return (`20.9%` nuisance vs `93.6%` `SIGReg` / `80.4%` `A²-JEPA`) on `cartpole-balance`, `25.0%` vs `5.0%` (`5.0x`) shifted-BG reach on `reacher-easy`, and `R² = 0.613` vs `-0.023` (`34.1%` vs `25.6%` IoU) on `PushT`. | **Empirical PyTorch + MuJoCo 4.2 + Pymunk** (RTX 3090, `140x140` RGB, `vit_small_patch14_dinov2.lvd142m`) | Identical downstream `Q = I` LQR (`cartpole`) and Latent MPC/CEM (`reacher`, `PushT`); `C04` symmetric split resolved in `v0.6.0`. | [`benchmarks/v05_dinov2_community_benchmarks.py`](benchmarks/v05_dinov2_community_benchmarks.py), [`results/v05_dinov2_benchmark_results.json`](results/v05_dinov2_benchmark_results.json) |
 | **Nonlinear RGB ConvNet & `16×16` Patch-ViT control across 5 seeds (`11, 23, 37, 53, 71`):** `100.0%` upright RGB Pendulum, `82.3%` upright RGB CartPole, `90.8%` RGB U-Maze drift recovery (`5.0x` fewer graph calls), **`100.0%` (`5/5` seeds) RGB `180-deg` Swing-Up**, and **`100.0%` nominal / `99.4%` OOD lighting `16×16` ViT control (`R² = 0.996`)**. | **Empirical PyTorch** (RTX 3090, `64x64` RGB pairs with moving distractors) | Continuous Adam/AdamW optimization over nonlinear encoders; Lean does not verify non-convex SGD trajectories. | [`benchmarks/`](benchmarks/), [`results/`](results/) |
-| **High-dimension ViT, DINOv2/DINOv3 prefix stripping, Procrustes subspace anchoring, $O(D)$-invariant SNR Gramian, Marchenko-Pastur auto-rank (`subspace_dim=None`), ambient-frame visitation memory, Hugging Face `LeRobot` episode-boundary guards, per-DoF high-dimensional GramReg scaling, subspace flow, Gramian curiosity, sub-patch value readout, BN-free supply, and security guards:** zero `NaN` backward gradients (`fp32`/`bf16`/MPS), batch-size-invariant log-det supply, affine-lighting invariance, and `weights_only=True` static audit. | **Automated `pytest` suite** (`40/40` unit tests + `autograd.gradcheck`) | `float64` thin-SVD & Orthogonal Procrustes alignment, $O(D)$-invariant $(\Sigma_{\text{resid}} + \tau^2 I)^{-1/2}$ precision weighting, Lorentzian-damped `eigh`, Ledoit-Wolf shrinkage, `slogdet`, and step-45 DARE residual guard (`<= 1e-4`). | [`src/jepa_gramreg/`](src/jepa_gramreg/), [`tests/`](tests/) |
+| **High-dimension ViT, DINOv2/DINOv3 prefix stripping, Procrustes subspace anchoring, $O(D)$-invariant SNR Gramian, Marchenko-Pastur auto-rank (`subspace_dim=None`), Kalman minimal-realization duality (`m * H < D` full SVD complement + Lyapunov dead-zone), ambient-frame visitation memory, Hugging Face `LeRobot` episode-boundary guards, per-DoF high-dimensional GramReg scaling, subspace flow, Gramian curiosity, sub-patch value readout, BN-free supply, and security guards:** zero `NaN` backward gradients (`fp32`/`bf16`/MPS), batch-size-invariant log-det supply, affine-lighting invariance, `< 1e-12` `float64` $O(16)$ canonical observability invariance, and `weights_only=True` static audit. | **Automated `pytest` suite** (`45/45` unit tests + `autograd.gradcheck`) | `float64` thin-SVD & Orthogonal Procrustes alignment, $O(D)$-invariant $(\Sigma_{\text{resid}} + \tau^2 I)^{-1/2}$ precision weighting, Lorentzian-damped `eigh`, Ledoit-Wolf shrinkage, `slogdet`, and step-45 DARE residual guard (`<= 1e-4`). | [`src/jepa_gramreg/`](src/jepa_gramreg/), [`tests/`](tests/) |
 
 ## Benchmark evidence (5 seeds: `11, 23, 37, 53, 71`)
+
+### v1.0.0: Kalman minimal-realization duality (`Theorem 12`) and closed-loop `DINOv2-S/14` `LeRobot` execution
+
+Evaluates **Theorem 12** across two 5-seed benchmarks (`11, 23, 37, 53, 71`): (A) a `16D` $O(16)$-mixed 2-stage pre-contact Pick-Peg-then-Insert-Socket plant (`2D` actuated arm + `4D` resting Peg A & Socket B with $B_{\text{peg}} = B_{\text{socket}} = 0$ prior to contact + `10D` high-variance background clutter, $K = 26$ few-shot skill adaptation tested under `+2.5` shifted background clutter), and (B) live 22-step closed-loop `pymunk` `PushT` physics rollouts (`12` episodes/seed) driving turnkey `LeRobotGramRegWorldModel.plan_action_cem` in `[156..356]` native `LeRobot` pixel units on real pretrained Meta `vit_small_patch14_dinov2.lvd142m` tokens (`0..49` training scenes vs strictly held-out `50..99` test scenes and shifted-illumination goal images):
+
+| `v1.0.0` Kalman & Closed-Loop Benchmark (5 seeds: `11, 23, 37, 53, 71`) | Metric | `Action-Blind SIGReg` (`LeWM`) | `Isotropic SIGReg + IDM` (Ablation) | `v0.9.0 Pure Controllability` ($W_H$) | **`v1.0.0 KalmanMinimalGramReg` ($W_H + O_H$)** |
+| :--- | :--- | :---: | :---: | :---: | :---: |
+| **A. `16D` $O(16)$ 2-Stage Pre-Contact Pick & Insert** (`2D` arm + `4D` resting Peg & Socket, $B_{\text{obj}} = 0$, $K = 26$ few-shot) | Shifted-BG 2-Stage Reach (`%`) | `11.2% ± 6.0%` | `11.8% ± 4.5%` | `0.4% ± 0.5%` (peg/socket erased) | **`76.0% ± 22.6%`** (**`6.4x` `SIGReg+IDM`**, up to `100.0%`) |
+| | Per-Seed 2-Stage Reach (`11, 23, 37, 53, 71`) | `[23, 8, 8, 10, 7]` | `[18, 15, 9, 12, 5]` | `[1, 1, 0, 0, 0]` | **`[65, 100, 88, 90, 37]`** (`5/5` seeds win) |
+| | Resting Peg + Socket 4D Subspace $R^2$ | `+1.000` (`16D` unquenched) | `+1.000` (`16D` unquenched) | `-0.006` (blind to targets) | **`+0.972`** (rescued in `6D` $U_{\text{task}}$) |
+| | **Paired-Frame BG Nuisance (`%`, lower is better)** | `84.3%` | `91.8%` | `0.0%` | **`1.2%`** (**`76.5x` cleaner than `SIGReg+IDM`**) |
+| | Auto-Inferred Subspace Ranks (`5` seeds) | n/a (`16D` iso) | n/a (`16D` iso) | `ctrl = [2, 2, 2, 2, 2]` | **`ctrl=[2,2,2,2,2], obs=[4,4,4,4,4] -> [6,6,6,6,6]`** |
+| **B. Live Closed-Loop `DINOv2-S/14` Turnkey `LeRobot` `PushT`** (`22`-step `pymunk` CEM rollouts, shifted-room goal) | Closed-Loop Shapely T-Goal IoU (`%`) | `20.5% ± 1.8%` | `31.3% ± 8.4%` | `46.1% ± 2.0%` (1-step pusher CEM) | **`41.2% ± 6.0%`** (**`2.01x` `LeWM`, `+9.9 pp` over `Spotlight+SIGReg`**) |
+| | Final T-Block Center Error (`px`, lower is better) | `21.61 px` | `16.30 px` | `10.53 px` | **`12.71 px`** (`3.6 px` sharper than `Spotlight+SIGReg`) |
+| | Shifted-Room Resting T-Block Subspace $R^2$ | `-0.043` | `+0.665` (`42.8%` BG leak) | `-0.030` (pusher-only `rank=2`) | **`+0.258`** (up to **`+0.687`** at `task_rank=4`) |
+| | **Paired-Frame Shifted-Room BG Nuisance (`%`)** | `99.4%` | `42.8%` | `5.0%` | **`4.8%`** (**`8.9x` cleaner than `Spotlight+SIGReg`**, lowest overall) |
+
+*Mechanistic control-observability tradeoff:* Comparing `use_kalman_minimum_realization=False` (`v0.9.0` pure $W_H$) against `True` (`v1.0.0` Kalman $W_H + O_H$) exposes the exact covariance budget between motor actuation and passive-object perception. Whenever downstream skill execution must locate pre-contact resting manipulands ($B_{\text{obj}} = 0$, Benchmark A), pure $W_H$ collapses to `0.4%` (`R² = -0.006`), whereas `KalmanMinimalGramReg` recovers exact `2 + 4 = 6` task rank and reaches **`76.0%`** (`R² = +0.972`, `1.2%` nuisance). Conversely, when closed-loop execution relies solely on collinear 1-step goal-image CEM (`horizon=1` in Benchmark B, where matching the actuated `2D` pusher suffices), reserving 100% of the encoder covariance budget for $U_{\text{ctrl}}$ yields `+4.9 pp` higher 1-step pusher CEM IoU (`46.1%` vs `41.2%`) at the cost of zero resting-block pose retention inside the active subspace (`R² = -0.030` vs `+0.258`, up to `+0.687` on `v1.0.0`), while both `GramReg` modes beat `Spotlight + SIGReg + IDM` (`31.3%` IoU, `42.8%` nuisance) and `LeWM` (`20.5%` IoU, `99.4%` nuisance) across `5/5` seeds.
+
+---
 
 ### v0.9.0: Real recorded Hugging Face `LeRobot` manipulation (`lerobot/pusht_image` & 14-DoF bimanual `ALOHA`)
 
@@ -512,14 +551,14 @@ auto_flow = GramianSubspaceFlowPredictor(latent_dim=24, action_dim=6, subspace_d
 auto_explorer = GramianCuriosityExplorer(latent_dim=24, action_dim=6, subspace_dim=None)
 ```
 
-### 8. Turnkey Hugging Face `LeRobot` camera world models (`v0.9.0`)
+### 8. Turnkey Hugging Face `LeRobot` camera world models (`v0.9.0` + `v1.0.0`)
 
 ```python
 import torch
 from jepa_gramreg import DINOv2ControlAdapter, LeRobotGramRegWorldModel, extract_lerobot_transition_batch
 
-# 1. Build a DINOv2-S/14 control adapter + turnkey LeRobotGramRegWorldModel (auto-rank subspace_dim=None,
-#    persisted LeRobotActionNormalizer for pixel/radian/degree units, and min_var_per_ctrl_dim=0.85 for 14-DoF arms):
+# 1. Build a DINOv2-S/14 control adapter + turnkey LeRobotGramRegWorldModel (Kalman W_H + O_H enabled by default,
+#    auto-rank subspace_dim=None, persisted LeRobotActionNormalizer, and min_var_per_ctrl_dim=0.85 for 14-DoF arms):
 dino = DINOv2ControlAdapter.from_pretrained(
     "vit_small_patch14_dinov2.lvd142m",
     upstream_license="Apache-2.0",
@@ -528,7 +567,14 @@ dino = DINOv2ControlAdapter.from_pretrained(
     spatial_channels=12,
     attended_value_dim=8,
 )
-wm = LeRobotGramRegWorldModel(dino, latent_dim=24, action_dim=14, subspace_dim=None, step_stride=4)
+wm = LeRobotGramRegWorldModel(
+    dino,
+    latent_dim=24,
+    action_dim=14,
+    subspace_dim=None,
+    step_stride=4,
+    use_kalman_minimum_realization=True,
+)
 opt = torch.optim.AdamW(wm.parameters(), lr=3.0e-4)
 
 # 2. Train directly on standard LeRobotDataset dictionary batches (automatically drops episode_index / next.done boundaries):
@@ -536,37 +582,61 @@ out = wm.forward_lerobot_batch(lerobot_batch)
 out.loss.backward()
 opt.step()
 
-# 3. Sub-millisecond IDM or multi-step CEM action planning in native denormalized robot units:
+# 3. Sub-millisecond IDM (projected onto wm.ctrl_basis) or multi-step CEM planning (wm.task_basis):
 action_fast = wm.predict_goal_action(curr_rgb_01, goal_rgb_01)
 action_cem = wm.plan_action_cem(curr_rgb_01, goal_rgb_01, horizon=3, num_samples=128)
 ```
 
-## Reproducing unit tests, Lean 4 proofs, RTX 3090 benchmarks, and live Hugging Face Space
+### 9. Kalman minimal-realization regularizer & pre-contact object subspace discovery (`v1.0.0`, `Theorem 12`)
+
+```python
+from jepa_gramreg import KalmanMinimalGramReg, infer_kalman_task_subspace
+
+# 1. Discover actuated U_ctrl [D, d_ctrl] + pre-contact passive manipuland U_obs [D, d_obs] in U_ctrl^perp,
+#    rejecting independent background clutter below the Wachter / Marchenko-Pastur canonical null edge:
+u_task, u_ctrl, u_obs, k_diag = infer_kalman_task_subspace(z_t, a_t, z_next, horizon=4)
+print(
+    f"Kalman minimal realization: ctrl={k_diag.controllable_rank}, "
+    f"obs={k_diag.observable_rank} -> minimal_task_rank={k_diag.minimal_task_rank}"
+)
+
+# 2. Drop-in regularizer preserving O(1) variance on both U_ctrl and U_obs while quenching ker W_H n ker O_H:
+kalman_reg = KalmanMinimalGramReg(horizon=4, nullspace_weight=0.65, obs_mp_safety=1.30)
+loss_k, reg_diag = kalman_reg(z_t, a_t, z_next, h_t=backbone_h_t, return_diagnostics=True)
+```
+
+## Reproducing unit tests, Lean 4 proofs, RTX 3090 benchmarks, Paper #2 PDF, and live Hugging Face Space
 
 ```bash
-# 1. Run all 40 Python unit tests (LeRobot, Auto-Rank MP Theorem 11, GramianCuriosity, SubspaceFlow, DINOv2/v3, bf16, Gradio)
+# 1. Run all 45 Python unit tests (Kalman Theorem 12, LeRobot, Auto-Rank MP, Curiosity, SubspaceFlow, DINOv2/v3, bf16, Gradio)
 pytest -q
 
-# 2. Compile and audit all 11 Lean 4.36.0 theorems (0 sorry, 0 native_decide, 0 custom axioms, -DwarningAsError=true)
+# 2. Compile and audit all 12 Lean 4.36.0 theorems (0 sorry, 0 native_decide, 0 custom axioms, -DwarningAsError=true)
 python scripts/verify_lean_zero_sorry.py
 
-# 3. Reproduce the 5-seed v0.9.0 Hugging Face LeRobot camera benchmarks (lerobot/pusht_image + 14-DoF ALOHA) & spotlight GIF
+# 3. Reproduce the 5-seed v1.0.0 Kalman Minimal-Realization & Closed-Loop DINOv2 LeRobot PushT benchmarks
+python benchmarks/v10_kalman_and_closedloop_benchmarks.py
+
+# 4. Compile the vector-searchable Paper #2 v1.0.0 academic preprint PDF from verified JSONs and Lean declarations
+python scripts/build_paper2_v1_pdf.py
+
+# 5. Reproduce the 5-seed v0.9.0 Hugging Face LeRobot camera benchmarks (lerobot/pusht_image + 14-DoF ALOHA) & spotlight GIF
 python benchmarks/v09_lerobot_benchmarks.py
 
-# 4. Reproduce the 5-seed v0.7.0 GramianCuriosityExplorer Noisy-TV online exploration benchmarks & DINOv2 arena GIF
+# 6. Reproduce the 5-seed v0.7.0 GramianCuriosityExplorer Noisy-TV online exploration benchmarks & DINOv2 arena GIF
 python benchmarks/v07_gramian_curiosity_benchmarks.py
 
-# 5. Reproduce the 5-seed v0.6.0 GramianSubspaceFlow multimodal bifurcation benchmarks & Dual-Dock PushT GIF
+# 7. Reproduce the 5-seed v0.6.0 GramianSubspaceFlow multimodal bifurcation benchmarks & Dual-Dock PushT GIF
 python benchmarks/v06_subspace_flow_benchmarks.py
 
-# 6. Reproduce the 5-seed v0.5.0 real DINOv2-S/14 community benchmarks (MuJoCo dm_control + pymunk PushT) & rollout GIFs
+# 8. Reproduce the 5-seed v0.5.0 real DINOv2-S/14 community benchmarks (MuJoCo dm_control + pymunk PushT) & rollout GIFs
 python benchmarks/v05_dinov2_community_benchmarks.py
 
-# 7. Launch locally or deploy the 3-tab Gradio explorer to Hugging Face Spaces
+# 9. Launch locally or deploy the 3-tab Gradio explorer to Hugging Face Spaces
 python app/gradio_space_app.py
 python scripts/deploy_hf_space.py
 
-# 8. Reproduce earlier Paper #2 Gate probes and 5-seed v0.2 / v0.3 / v0.4 RGB benchmarks + cards
+# 10. Reproduce earlier Paper #2 Gate probes and 5-seed v0.2 / v0.3 / v0.4 RGB benchmarks + cards
 python benchmarks/paper2_gate_probe.py
 python benchmarks/v02_v03_visual_benchmarks.py
 python benchmarks/v04_benchmarks_and_cards.py
@@ -600,11 +670,11 @@ python benchmarks/v04_benchmarks_and_cards.py
 - **Fast-JEPA, Drift-JEPA & community pedagogy:** Yao Zhang et al. (`arXiv:2611.25927`); Yuntian Gao (`arXiv:2606.26217`); Menghao Yin et al. (`arXiv:2612.22331`); `@paradite_` for the 0%-to-100% visual JEPA pipeline taxonomy.
 - **Conditional Flow Matching, Rectified Flow & Orthogonal Procrustes Alignment (`v0.6.0`):** Yaron Lipman, Ricky T. Q. Chen, Heli Ben-Hamu, Maximilian Nickel, and Matt Le (*Flow Matching for Generative Modeling*, ICLR 2023, [`arXiv:2210.02747`](https://arxiv.org/abs/2210.02747)); Xingchao Liu, Chengyue Gong, and Qiang Liu (*Flow Straight and Fast: Learning to Generate and Transfer Data with Rectified Flow*, ICLR 2023, [`arXiv:2209.03003`](https://arxiv.org/abs/2209.03003)); Peter H. Schönemann (*A Generalized Solution of the Orthogonal Procrustes Problem*, Psychometrika 1966).
 - **Intrinsic Curiosity, Noisy-TV Exploration, Epistemic World-Model Disagreement & Coherent MPC (`v0.7.0`):** Deepak Pathak, Pulkit Agrawal, Alexei A. Efros, and Trevor Darrell (*Curiosity-driven Exploration by Self-supervised Prediction* / `ICM`, ICML 2017, [`arXiv:1705.05363`](https://arxiv.org/abs/1705.05363)); Yuri Burda, Harrison Edwards, Amos Storkey, and Oleg Klimov (*Exploration by Random Network Distillation* / `RND` & Noisy-TV formulation, ICLR 2019, [`arXiv:1810.12894`](https://arxiv.org/abs/1810.12894)); Pranav Shyam, Wojciech Jaśkowski, and Faustino Gomez (*Model-Based Active Exploration* / `MAX`, ICML 2019, [`arXiv:1810.12162`](https://arxiv.org/abs/1810.12162)); Ramanan Sekar, Oleh Rybkin, Kostas Daniilidis, Pieter Abbeel, Danijar Hafner, and Deepak Pathak (*Planning to Explore via Self-Supervised World Models* / `Plan2Explore`, ICML 2020, [`arXiv:2005.05960`](https://arxiv.org/abs/2005.05960)); Cristina Pinneri, Shambhuraj Sawant, Sebastian Blaes, Jan Achterhold, Joerg Stueckler, Michal Rolinek, and Georg Martius (*Sample-Efficient Cross-Entropy Method for Real-Time Planning* / `iCEM`, CoRL 2020, [`arXiv:2008.06389`](https://arxiv.org/abs/2008.06389)).
-- **Random-Matrix Wishart Noise Thresholds, Hugging Face `LeRobot` & Bimanual `ALOHA` (`v0.8.0` + `v0.9.0`):** Vladimir A. Marchenko and Leonid A. Pastur (*Distribution of Eigenvalues for Some Sets of Random Matrices*, Mat. Sb. 1967, motivating Theorem 11's `infer_controllable_subspace` noise edge); Rémi Cadene, Simon Alibert, Alexander Soare, Quentin Gallouédec, Adil Zouitine, Steven Palma, Pepijn Kooijmans, Michel Aractingi, Mustafa Shukor, Dana Aubakirova, Martino Russi, Francesco Capuano, Caroline Pascal, Jade Choghari, Jess Moss, and Thomas Wolf (*LeRobot: State-of-the-art Machine Learning for Real-World Robotics in PyTorch*, Hugging Face 2024-2026, [GitHub](https://github.com/huggingface/lerobot), Apache-2.0, `MIT` datasets `lerobot/pusht_image` and `lerobot/aloha_sim_insertion_human_image`); Tony Z. Zhao, Vikash Kumar, Sergey Levine, and Chelsea Finn (*Learning Fine-Grained Bimanual Manipulation with Low-Cost Hardware* / `ALOHA`, RSS 2023, [`arXiv:2304.13705`](https://arxiv.org/abs/2304.13705)).
+- **Kalman Minimal-Realization Duality, Random-Matrix Wishart / Wachter Thresholds, Hugging Face `LeRobot` & Bimanual `ALOHA` (`v0.8.0` to `v1.0.0`):** Rudolf E. Kalman (*On the General Theory of Control Systems*, 1st IFAC World Congress 1960, motivating Theorem 12's Controllability-Observability minimal-realization duality `KalmanMinimalGramReg`); Kenneth W. Wachter (*The Limiting Empirical Measure of Multiple Discriminant Ratios*, Annals of Statistics 1980) and Vladimir A. Marchenko & Leonid A. Pastur (*Distribution of Eigenvalues for Some Sets of Random Matrices*, Mat. Sb. 1967, motivating Theorems 11 & 12's `infer_controllable_subspace` and `infer_kalman_task_subspace` random-matrix noise edges); Rémi Cadene, Simon Alibert, Alexander Soare, Quentin Gallouédec, Adil Zouitine, Steven Palma, Pepijn Kooijmans, Michel Aractingi, Mustafa Shukor, Dana Aubakirova, Martino Russi, Francesco Capuano, Caroline Pascal, Jade Choghari, Jess Moss, and Thomas Wolf (*LeRobot: State-of-the-art Machine Learning for Real-World Robotics in PyTorch*, Hugging Face 2024-2026, [GitHub](https://github.com/huggingface/lerobot), Apache-2.0, `MIT` datasets `lerobot/pusht_image` and `lerobot/aloha_sim_insertion_human_image`); Tony Z. Zhao, Vikash Kumar, Sergey Levine, and Chelsea Finn (*Learning Fine-Grained Bimanual Manipulation with Low-Cost Hardware* / `ALOHA`, RSS 2023, [`arXiv:2304.13705`](https://arxiv.org/abs/2304.13705)).
 
 ## Citation
 
-If you use `jepa-gramreg`, `Balanced-GramReg`, `SupplyCoupledBalancedGramReg`, `BlockSumRoundTripDriftTrigger`, `Atlas-GramReg`, `PretrainedViTGramRegAdapter`, `GramianSubspaceFlowPredictor`, `GramianCuriosityExplorer`, `infer_controllable_subspace`, or `LeRobotGramRegWorldModel` in academic or industrial work, cite:
+If you use `jepa-gramreg`, `Balanced-GramReg`, `SupplyCoupledBalancedGramReg`, `KalmanMinimalGramReg`, `BlockSumRoundTripDriftTrigger`, `Atlas-GramReg`, `PretrainedViTGramRegAdapter`, `GramianSubspaceFlowPredictor`, `GramianCuriosityExplorer`, `infer_controllable_subspace`, `infer_kalman_task_subspace`, or `LeRobotGramRegWorldModel` in academic or industrial work, cite:
 
 ```bibtex
 @misc{boissiere2026balancedgramreg,

@@ -27,10 +27,12 @@ from jepa_gramreg import (
     DINOv2ControlAdapter,
     GramianCuriosityExplorer,
     GramianSubspaceFlowPredictor,
+    KalmanMinimalGramReg,
     SupplyCoupledBalancedGramReg,
     compute_gramian_spectrum_fast,
     estimate_linear_dynamics_ridge,
     infer_controllable_subspace,
+    infer_kalman_task_subspace,
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -203,12 +205,35 @@ def compute_attention_overlay_and_gramian_summary(
     gram_reg = SupplyCoupledBalancedGramReg(horizon=5, nullspace_weight=0.60, supply_weight=0.35)
     _, gram_logs = gram_reg(z_syn.float(), a_syn.float(), z_next_syn.float(), return_diagnostics=True)
 
+    # v1.0.0 Kalman Minimal-Realization pre-contact peg check (2D arm + 2D B=0 peg + 4D clutter):
+    s_arm_k = torch.randn(192, 2, dtype=torch.float32) * 0.8
+    q_peg_k = torch.randn(192, 2, dtype=torch.float32) * 0.7
+    q_bg_k = torch.randn(192, 4, dtype=torch.float32) * 3.0
+    a_k = 0.85 * (q_peg_k - s_arm_k) + 0.40 * torch.randn(192, 2, dtype=torch.float32)
+    z0_k = torch.cat([s_arm_k, q_peg_k, q_bg_k], dim=-1)
+    z1_k = torch.cat(
+        [
+            0.75 * s_arm_k + 0.55 * a_k + 0.05 * torch.randn(192, 2),
+            0.92 * q_peg_k + 0.14 * torch.randn(192, 2),
+            0.65 * q_bg_k + 2.2 * torch.randn(192, 4),
+        ],
+        dim=-1,
+    )
+    _, _, _, kalm_diag = infer_kalman_task_subspace(z0_k, a_k, z1_k, horizon=4)
+    _, kalm_reg_diag = KalmanMinimalGramReg(horizon=4)(z0_k, a_k, z1_k, return_diagnostics=True)
+
     summary = {
         "patch_grid": f"{hw[0]}x{hw[1]} ({hw[0] * hw[1]} spatial patches, 1 CLS stripped)",
         "control_latent_norm": round(float(z_pos.norm().item()), 4),
         "gramian_eigenvalues_desc": [round(float(v), 5) for v in reversed(eig_g.tolist())],
         "v08_auto_inferred_controllable_rank": int(rank_diag.inferred_rank),
         "v08_marchenko_pastur_threshold": round(float(rank_diag.mp_threshold), 4),
+        "v10_kalman_minimal_realization": {
+            "controllable_arm_rank": int(kalm_diag.controllable_rank),
+            "precontact_observable_peg_rank": int(kalm_diag.observable_rank),
+            "minimal_task_rank": int(kalm_diag.minimal_task_rank),
+            "quenched_clutter_dims": int(kalm_reg_diag.quenched_null_rank),
+        },
         "sigreg_isotropic_target": [1.0, 1.0, 1.0, 1.0, 1.0, 1.0],
         "dynamics_fit_r2": round(float(r2_dyn), 4),
         "gramian_effective_rank": round(float(gram_logs.gramreg_diag.effective_rank), 3),
@@ -364,16 +389,20 @@ def build_gradio_blocks() -> Any:
         else ["v05_dinov2_benchmark_results.json"]
     )
     default_res_file = (
-        "v09_lerobot_benchmark_results.json"
-        if "v09_lerobot_benchmark_results.json" in result_files
-        else ("v07_gramian_curiosity_results.json" if "v07_gramian_curiosity_results.json" in result_files else result_files[0])
+        "v10_kalman_benchmark_results.json"
+        if "v10_kalman_benchmark_results.json" in result_files
+        else (
+            "v09_lerobot_benchmark_results.json"
+            if "v09_lerobot_benchmark_results.json" in result_files
+            else ("v07_gramian_curiosity_results.json" if "v07_gramian_curiosity_results.json" in result_files else result_files[0])
+        )
     )
 
-    with gr.Blocks(title="jepa-gramreg: Controllability-Gramian JEPA World Model Explorer") as demo:
+    with gr.Blocks(title="jepa-gramreg v1.0.0: Kalman Minimal-Realization JEPA World Model Explorer") as demo:
         gr.Markdown(
-            "## `jepa-gramreg`: Controllability-Gramian JEPA Control, Subspace Flow, Curiosity & LeRobot\n"
+            "## `jepa-gramreg v1.0.0`: Kalman Minimal-Realization JEPA Control, Subspace Flow, Curiosity & LeRobot\n"
             "Drop-in MIT PyTorch layer for action-conditioned JEPA world models (`eb_jepa`, `lejepa`, `le-wm`, "
-            "`stable-worldmodel`, Hugging Face `LeRobot`), backed by **11 machine-checked Lean 4.36.0 theorems** (`0 sorry`, "
+            "`stable-worldmodel`, Hugging Face `LeRobot`), backed by **12 machine-checked Lean 4.36.0 theorems** (`0 sorry`, "
             "`0` custom axioms). [GitHub Repository](https://github.com/TPFLegionaire/jepa-gramre) · "
             "[Zenodo Paper](https://doi.org/10.5281/zenodo.25316851)"
         )

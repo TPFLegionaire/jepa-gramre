@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "jepa-gramreg"
-version = "0.9.0"
-description = "Controllability-Gramian spectral regularization, directed latent metrics, and cached-plan drift adapters for JEPA world models (drop-in layer for EB-JEPA and LeJEPA)."
+version = "1.0.0"
+description = "Kalman minimal-realization (Controllability + Observability Gramian) spectral regularization, subspace flow, Noisy-TV curiosity, LeRobot world models, and drift triggers for JEPA world models."
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.10"
@@ -23,7 +23,7 @@ keywords = [
   "lean4"
 ]
 classifiers = [
-  "Development Status :: 4 - Beta",
+  "Development Status :: 5 - Production/Stable",
   "Intended Audience :: Science/Research",
   "License :: OSI Approved :: MIT License",
   "Programming Language :: Python :: 3",

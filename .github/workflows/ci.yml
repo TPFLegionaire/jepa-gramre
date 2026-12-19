@@ -1,0 +1,60 @@
+name: CI
+
+on:
+  push:
+    branches: ["main"]
+    tags: ["v*"]
+  pull_request:
+    branches: ["main"]
+
+permissions:
+  contents: read
+
+jobs:
+  pytest:
+    name: Python 3.11 Unit & Security Suite
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Install CPU PyTorch and jepa-gramreg dev dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -e ".[dev]"
+
+      - name: Run pytest verification suite
+        run: pytest -q
+
+      - name: Run static Lean and torch.load safety audit
+        run: python scripts/verify_lean_zero_sorry.py --static-only
+
+      - name: Run repository license and binary weight hygiene guard
+        run: python scripts/pre_commit_guard.py --scan-only
+
+  lean4-kernel:
+    name: Lean 4.36.0 Kernel Proof Audit (0 sorry, 0 custom axioms)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install elan and Lean 4.36.0 toolchain
+        run: |
+          curl https://elan.lean-lang.org/elan-init.sh -sSf | sh -s -- -y --default-toolchain leanprover/lean4:v4.36.0
+          echo "$HOME/.elan/bin" >> $GITHUB_PATH
+
+      - name: Compile all 12 Lean theorems with -DwarningAsError=true and verify axioms
+        run: python scripts/verify_lean_zero_sorry.py

@@ -83,13 +83,13 @@ license: mit
 short_description: Controllability-Gramian JEPA, Flow, Curiosity & LeRobot
 ---
 
-# `jepa-gramreg` Interactive World-Model Explorer
+# `jepa-gramreg v1.0.0` Interactive World-Model Explorer
 
-Interactive companion Space for **[`jepa-gramreg` (`v0.9.0`)](https://github.com/TPFLegionaire/jepa-gramre)** (Zenodo DOI: [`10.5281/zenodo.25316851`](https://doi.org/10.5281/zenodo.25316851)):
+Interactive companion Space for **[`jepa-gramreg` (`v1.0.0`)](https://github.com/TPFLegionaire/jepa-gramre)** (Zenodo DOI: [`10.5281/zenodo.25316851`](https://doi.org/10.5281/zenodo.25316851), **12 machine-checked Lean 4.36.0 theorems**, `0 sorry`, `0` custom axioms):
 
-1. **Pretrained Meta `DINOv2-S/14` Spotlight & Auto-Rank Gramian Inspector (`v0.5.0` + `v0.8.0`)**
+1. **Pretrained Meta `DINOv2-S/14` Spotlight, Auto-Rank Gramian & `v1.0.0` Kalman Minimal-Realization Inspector (`Theorem 12`)**
 2. **Live Auto-Rank `GramianSubspaceFlowPredictor` (`Theorem 9`) & `GramianCuriosityExplorer` (`Theorems 10 & 11`, `subspace_dim=None`)**
-3. **Verified 5-Seed RTX 3090 Benchmark Results Browser (including `v0.9.0` Hugging Face `LeRobot` `pusht_image` & 14-DoF Bimanual `ALOHA`)**
+3. **Verified 5-Seed RTX 3090 Benchmark Results Browser (`v0.4` through `v1.0.0`, including Hugging Face `LeRobot` `pusht_image`, 14-DoF Bimanual `ALOHA`, & Closed-Loop Pre-Contact Manipulation)**
 """
         (stage / "README.md").write_text(space_readme, encoding="utf-8")
 
@@ -141,7 +141,7 @@ if __name__ == "__main__":
             repo_id=repo_id,
             repo_type="space",
             folder_path=str(stage),
-            commit_message="Deploy jepa-gramreg v0.9.0 Auto-Rank, Curiosity & Hugging Face LeRobot Space",
+            commit_message="Deploy jepa-gramreg v1.0.0 Kalman Minimal-Realization & Closed-Loop LeRobot Space",
         )
 
     runtime = api.get_space_runtime(repo_id=repo_id)
