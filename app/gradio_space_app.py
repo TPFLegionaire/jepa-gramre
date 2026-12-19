@@ -493,22 +493,19 @@ def build_gradio_blocks() -> Any:
         )
     )
 
-    init_rgb, init_attn = _make_fast_foreground_preview("pymunk: PushT rigid-body", 7, 1.4, 0.14)
-    init_sim_img, init_sim_json = run_live_autorank_subspace_demo(3.2, 10)
-    init_chart_path, init_gif_html, init_res_json = resolve_benchmark_visual_bundle(default_res_file)
+    _, init_gif_html, init_res_json = resolve_benchmark_visual_bundle(default_res_file)
 
     with gr.Blocks(
         title="jepa-gramreg v1.0.1: Kalman Minimal-Realization JEPA World Model Explorer",
     ) as demo:
         gr.HTML(
-            '<div style="padding-right:250px;line-height:1.5;">'
-            '<h2 style="margin:0 0 6px 0;"><code>jepa-gramreg v1.0.1</code>: Kalman Minimal-Realization JEPA Control, '
-            "Subspace Flow, Curiosity &amp; LeRobot</h2>"
-            "<p style=\"margin:0 0 8px 0;\">Drop-in MIT PyTorch layer for action-conditioned JEPA world models "
-            "(<code>eb_jepa</code>, <code>lejepa</code>, <code>le-wm</code>, <code>stable-worldmodel</code>, "
-            "Hugging Face <code>LeRobot</code>), backed by <strong>12 machine-checked Lean 4.36.0 theorems</strong> "
-            "(<code>0 sorry</code>, <code>0</code> custom axioms). "
-            '<a href="https://github.com/TPFLegionaire/jepa-gramre/releases/tag/v1.0.1" target="_blank">GitHub Repository &amp; Release</a> · '
+            '<div style="padding-right:340px;line-height:1.5;">'
+            '<h2 style="margin:0 0 6px 0;"><code>jepa-gramreg v1.0.1</code>: Kalman Minimal-Realization JEPA World Models</h2>'
+            "<p style=\"margin:0 0 8px 0;\">Controllability-Observability Gramian regularization, Auto-Rank Subspace Flow, "
+            "Noisy-TV Curiosity, and Hugging Face <code>LeRobot</code> camera control "
+            "(<code>eb_jepa</code>, <code>lejepa</code>, <code>le-wm</code>, <code>stable-worldmodel</code>), backed by "
+            "<strong>12 machine-checked Lean 4.36.0 theorems</strong> (<code>0 sorry</code>, <code>0</code> custom axioms). "
+            '<a href="https://github.com/TPFLegionaire/jepa-gramre/releases/tag/v1.0.1" target="_blank">GitHub Release &amp; Paper 2 PDF</a> · '
             '<a href="https://colab.research.google.com/github/TPFLegionaire/jepa-gramre/blob/main/notebooks/jepa_gramreg_quickstart.ipynb" target="_blank">1-Click Google Colab</a> · '
             '<a href="https://doi.org/10.5281/zenodo.25316851" target="_blank">Zenodo Paper</a></p>'
             "</div>"
@@ -537,12 +534,10 @@ def build_gradio_blocks() -> Any:
 
             with gr.Row():
                 raw_img = gr.Image(
-                    value=init_rgb,
                     label="Distracted Camera Input (>85% Uncontrollable Pixels)",
                     interactive=False,
                 )
                 attn_img = gr.Image(
-                    value=init_attn,
                     label="DINOv2 SpatialSoftmax Keypoint Spotlight Overlay",
                     interactive=False,
                 )
@@ -584,16 +579,19 @@ def build_gradio_blocks() -> Any:
                 null_dim_slider = gr.Slider(4, 20, value=10, step=2, label="Uncontrollable Nullspace Channels (K_null)")
             sim_btn = gr.Button("Train & Sample Auto-Rank Flow + Curiosity Live (~1s)", variant="primary")
             sim_img = gr.Image(
-                value=init_sim_img,
                 label="Left: Subspace Flow Branches vs Red Det-L2 Midpoint | Right: Curiosity Shooting Away From Noisy TV",
                 interactive=False,
             )
             sim_json = gr.JSON(
-                value=init_sim_json,
                 label="Live Auto-Rank Telemetry (Marchenko-Pastur SNR Threshold & Rejected Nullspace Energy)",
             )
 
             sim_btn.click(
+                fn=run_live_autorank_subspace_demo,
+                inputs=[tv_std_slider, null_dim_slider],
+                outputs=[sim_img, sim_json],
+            )
+            demo.load(
                 fn=run_live_autorank_subspace_demo,
                 inputs=[tv_std_slider, null_dim_slider],
                 outputs=[sim_img, sim_json],
@@ -607,7 +605,6 @@ def build_gradio_blocks() -> Any:
             )
             with gr.Row():
                 res_chart_img = gr.Image(
-                    value=init_chart_path,
                     label="5-Seed RTX 3090 Benchmark Summary Figure",
                     interactive=False,
                     scale=3,
@@ -618,6 +615,11 @@ def build_gradio_blocks() -> Any:
                 )
             res_json = gr.JSON(value=init_res_json, label="5-Seed Authoritative JSON Telemetry")
             res_dropdown.change(
+                fn=resolve_benchmark_visual_bundle,
+                inputs=[res_dropdown],
+                outputs=[res_chart_img, res_gif_panel, res_json],
+            )
+            demo.load(
                 fn=resolve_benchmark_visual_bundle,
                 inputs=[res_dropdown],
                 outputs=[res_chart_img, res_gif_panel, res_json],
