@@ -10,7 +10,7 @@ goal-frame backgrounds (`A_goal != A_curr != A_train`):
   4. `jepa-gramreg v0.9.0` (`LeRobotGramRegWorldModel`: `DINOv2ControlAdapter` +
      `SupplyCoupledBalancedGramReg` + Auto-Rank `GramianSubspaceFlowPredictor(subspace_dim=None)`)
 
-All four methods share identical training step counts (`320` steps), batch size (`128`), latent
+All four methods share identical training step counts (`320` steps), batch size (`256`), latent
 dimension (`24`), optimizer learning rate (`3.5e-3`), and 3-layer MLP goal-conditioned action heads.
 
 Outputs:
@@ -436,7 +436,7 @@ def evaluate_lerobot_suite(
                     z_alt0 = zt_te0_alt
 
                 # 1. Pure World-Model Latent MPC Shooting (`V-JEPA 2-AC` / `DINO-WM` / `LeWM` Q=I planner!):
-                # For each held-out human transition i, score M=64 candidate human actions (true action + 63 distractors)
+                # For each held-out human transition i, score M=32 candidate human actions (true action + 31 distractors)
                 # strictly by forward world-model Euclidean goal distance `||fwd(z_t, a_cand) - z_goal_shifted||_2^2`!
                 n_te = zt_te0.shape[0]
                 g_mpc = torch.Generator(device=device).manual_seed(seed + 888)

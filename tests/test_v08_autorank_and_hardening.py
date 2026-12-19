@@ -205,3 +205,11 @@ def test_kinetic_novelty_gate_and_aleatoric_studentization_prevent_pathology() -
     fake_preds = torch.tensor([[[-0.5, -0.5], [-0.5, -0.5]], [[0.5, 0.5], [0.5, 0.5]], [[-0.5, -0.5], [-0.5, -0.5]], [[0.5, 0.5], [0.5, 0.5]]])
     ig = exp_stud._epistemic_information_gain(s_dummy, a_low_vs_high, fake_preds)
     assert float(ig[0].item()) > 4.0 * float(ig[1].item())
+
+    # Verify load_state_dict preserves visited_ambient_ring novelty without resetting to unvisited prior
+    exp_reloaded = GramianCuriosityExplorer(latent_dim=4, action_dim=2, subspace_dim=2, epistemic_weight=0.0, novelty_weight=1.0)
+    exp_reloaded.load_state_dict(exp.state_dict())
+    nov_visited = exp_reloaded.subspace_elliptical_novelty(torch.zeros(1, 2))
+    nov_far = exp_reloaded.subspace_elliptical_novelty(torch.tensor([[3.0, 3.0]]))
+    assert float(nov_far.item()) > 2.5 * float(nov_visited.item())
+

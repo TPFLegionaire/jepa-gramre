@@ -161,7 +161,6 @@ class GramianCuriosityExplorer(nn.Module):
         )
         self.register_buffer("visited_count", torch.tensor(0, dtype=torch.long))
         self.register_buffer("visited_ptr", torch.tensor(0, dtype=torch.long))
-        self._cached_n_vis: int = 0
         self._synced_basis_version: int = -1
 
     @property
@@ -191,7 +190,6 @@ class GramianCuriosityExplorer(nn.Module):
         self.visited_ambient_ring.zero_()
         self.visited_count.zero_()
         self.visited_ptr.zero_()
-        self._cached_n_vis = 0
         self._synced_basis_version = self.anchor.basis_version
 
     def _normalize_subspace(self, s_sub: Tensor) -> Tensor:
@@ -210,7 +208,7 @@ class GramianCuriosityExplorer(nn.Module):
         """Rebuild `s_mean`, `s_std`, and `visitation_inv` in the current `anchor.u_basis` frame."""
         d_cur = self.subspace_dim
         fd = self.feat_dim
-        n_vis = self._cached_n_vis
+        n_vis = int(self.visited_count.item())
         dev = self.visitation_gram.device
         if n_vis == 0:
             self.visitation_gram[:fd, :fd].copy_(
@@ -254,7 +252,7 @@ class GramianCuriosityExplorer(nn.Module):
         g_inv = self.visitation_inv[:fd, :fd].to(device=phi.device, dtype=torch.float32)
         ellip = ((phi @ g_inv) * phi).sum(dim=-1) / float(fd)
 
-        n_vis = self._cached_n_vis
+        n_vis = int(self.visited_count.item())
         if n_vis == 0:
             kde_nov = torch.ones_like(ellip)
         else:
@@ -298,7 +296,7 @@ class GramianCuriosityExplorer(nn.Module):
             self.visitation_inv[:fd, :fd].copy_(torch.linalg.inv(g_avg).to(dtype=torch.float32))
 
         cap = self.memory_capacity
-        cur_cnt = self._cached_n_vis
+        cur_cnt = int(self.visited_count.item())
         max_chunk = cap if cur_cnt < cap else max(64, cap // 4)
         if z_flat.shape[0] > max_chunk:
             stride = max(1, z_flat.shape[0] // max_chunk)
@@ -317,7 +315,6 @@ class GramianCuriosityExplorer(nn.Module):
         self.visited_ptr.fill_((ptr + n_add) % cap)
         new_cnt = min(cap, cur_cnt + n_add)
         self.visited_count.fill_(new_cnt)
-        self._cached_n_vis = new_cnt
 
     def _ensemble_predict_delta(self, s_t: Tensor, a_t: Tensor) -> Tensor:
         """Predict `[K, B, d]` controllable increments across all `K` ensemble heads."""

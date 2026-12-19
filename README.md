@@ -185,7 +185,7 @@ Evaluates four world-model architectures trained for an identical `320` steps (`
 | :--- | :--- | :---: | :---: | :---: | :---: |
 | **A. `lerobot/pusht_image`** (`206` human eps, `2-DoF` pixel target, `94.3%` video clutter) | Shifted-BG Latent-MPC Top-1 (`%`) | `3.8%` | `5.3%` | `68.4%` | **`67.1%`** (`17.7x` `LeWM`, `12.7x` `A²-JEPA`, up to `76.4%`) |
 | | Shifted-BG Latent-MPC Action $R^2$ | `-1.209 ± 0.037` | `-0.629 ± 0.113` | `+0.956 ± 0.011` | **`+0.951 ± 0.005`** (`2.2x` tighter seed std) |
-| | Held-Out Proprioceptive State $R^2$ | `-0.020` | `0.324` | `0.971` | **`0.962`** |
+| | Held-Out Proprioceptive State $R^2$ | `-0.012` | `0.311` | `0.971` | **`0.962`** |
 | | **True Paired-Frame BG Nuisance (`%`, lower is better)** | `98.5%` | `84.5%` | `24.3%` (up to `50.2%`) | **`2.0%`** (**`12.2x` cleaner than `Spotlight+SIGReg`**, `49.2x` `LeWM`) |
 | | Auto-Inferred Controllable Rank (`subspace_dim=None`) | n/a (`24D` iso) | n/a (`24D` iso) | n/a (`24D` iso) | **`[4, 2, 4, 4, 4]`** (`2D` pusher + `T-block` pose) |
 | **B. `lerobot/aloha_sim_insertion_human_image`** (`14-DoF` bimanual ViperX 300s peg insertion, `66.4%` clutter) | 14-DoF Shifted-BG Latent-MPC Top-1 (`%`) | `6.1%` | `16.8%` | `25.4%` | **`22.8%`** (`3.74x` `LeWM`, `1.36x` `A²-JEPA`, up to `28.1%`) |

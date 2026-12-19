@@ -47,9 +47,11 @@ dev = [
 benchmarks = [
   "dm-control>=1.0.20",
   "gradio>=5.0",
+  "huggingface-hub>=0.23",
   "matplotlib>=3.8",
   "mujoco>=3.1",
   "pillow>=10.0",
+  "pyarrow>=14.0",
   "pymunk>=6.8",
   "scipy>=1.11",
   "shapely>=2.0",
@@ -59,6 +61,7 @@ benchmarks = [
 
 [project.urls]
 Repository = "https://github.com/TPFLegionaire/jepa-gramre"
+Space = "https://huggingface.co/spaces/ManuelBoissiere/jepa-gramreg"
 Paper = "https://doi.org/10.5281/zenodo.25316851"
 ORCID = "https://orcid.org/0009-0002-8942-9091"
 
