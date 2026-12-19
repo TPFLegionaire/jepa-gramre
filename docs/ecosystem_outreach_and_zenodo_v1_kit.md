@@ -1,10 +1,10 @@
-# Zenodo Paper 2 deposit, PyPI Trusted Publisher setup, and upstream showcase kit (`jepa-gramreg v1.0.0`)
+# Zenodo Paper 2 deposit, PyPI Trusted Publisher setup, and upstream showcase kit (`jepa-gramreg v1.0.1`)
 
 All copy below is ready to paste directly (zero em dashes or en dashes, exact 5-seed RTX 3090 metrics, and audited Lean 4.36.0 proof counts).
 
 ---
 
-## 1. Line-by-line Zenodo form for Paper 2 (`v1.0.0` technical report)
+## 1. Line-by-line Zenodo form for Paper 2 (`v1.0.1` technical report)
 
 Upload these files to your new Zenodo upload (or as a new linked record alongside Paper 1 `10.5281/zenodo.25316851`):
 1. `docs/papers/Boissiere_2026_Kalman_Minimal_Realization_JEPA_v1.pdf` (set as primary preview file)
@@ -26,7 +26,7 @@ Fill the Zenodo metadata fields as follows:
 - **Description / Abstract:**
   > Joint-Embedding Predictive Architectures (JEPAs) prevent representation collapse via isotropic covariance penalties (`VICReg`, `SIGReg`) that force unit variance across all `D` latent axes. Building on `Balanced-GramReg` (`10.5281/zenodo.25316851`), we show that scaling self-supervised world models to multi-room exploration, contact-rich manipulation, pretrained Vision Transformers (`DINOv2`/`DINOv3`), and multi-episode Hugging Face `LeRobot` robot-arm datasets exposes six additional failure modes: (1) slow-background global optima (`arXiv:2612.26987`) and multi-dimensional background variance dominance in `SIGReg + IDM` models; (2) spatial dilution of thin manipulators under `1x1 AvgPool` token readouts; (3) deterministic L2 midpoint collapse across symmetric contact bifurcations; (4) Noisy-TV addiction during online curiosity-driven data collection; (5) dependence on oracle controllable rank hints and drifting subspace visitation frames; and (6) pre-contact passive-object blindness, where resting tabletop targets (pegs, sockets, or blocks prior to gripper contact) have zero immediate motor derivative (`B_z = 0`) and are quenched alongside background clutter by pure Controllability-Gramian masking.
   >
-  > We present `jepa-gramreg v1.0.0`, unifying 12 machine-checked Lean 4.36.0 theorems (`0 sorry`, `0` custom axioms) with modular MIT-licensed PyTorch layers. Across 5 seeds (`11, 23, 37, 53, 71`) on an NVIDIA RTX 3090: `SupplyCoupledBalancedGramReg` escapes the 10,000-background persistence trap (`53.4%` vs `0.64%` `LeWM` and `20.56%` `A2-JEPA`) and achieves `100.0%` `5/5`-seed 180-degree RGB swing-up; `DINOv2ControlAdapter` lifts 3D MuJoCo `reacher-easy` shifted-background reach `5.0x` over `SIGReg` (`25.0%` vs `5.0%`); `GramianSubspaceFlowPredictor` resolves bimodal `PushT` docking (`45.1%` vs `15.5%` deterministic L2 IoU, `0.00000` nullspace noise); `GramianCuriosityExplorer` reaches `96.2% +/- 5.0%` shifted-background visual arena goals vs `32.5%` ambient curiosity (`92.2%` vs `1.7%` with `subspace_dim=None` auto-rank); `LeRobotGramRegWorldModel` cuts background nuisance `12.2x` below a matched `Spotlight + SIGReg` ablation on real recorded `lerobot/pusht_image` (`2.0%` vs `24.3%`, `67.1%` vs `3.8%` `LeWM` Top-1) and `9.3x` below `LeWM` on 14-DoF bimanual `ALOHA` (`22.8%` vs `6.1%` Top-1); and `KalmanMinimalGramReg` (`W_H + O_H` duality) recovers exact `2 + 4 = 6` task rank across all 5 seeds on pre-contact 2-stage Pick-and-Insert (`76.0% +/- 22.6%` vs `0.4%` pure `W_H` and `11.8%` `SIGReg + IDM`, `1.2%` vs `91.8%` background nuisance) while reaching `41.2% +/- 6.0%` closed-loop `DINOv2` `PushT` polygon IoU (vs `31.3%` `Spotlight + SIGReg`, `20.5%` `LeWM`, and `46.1%` 1-step pusher-only `W_H`, lifting resting block subspace `R2` from `-0.030` to `+0.258` at `4.8%` vs `42.8%` and `99.4%` shifted-room nuisance).
+  > We present `jepa-gramreg v1.0.1`, unifying 12 machine-checked Lean 4.36.0 theorems (`0 sorry`, `0` custom axioms) with modular MIT-licensed PyTorch layers. Across 5 seeds (`11, 23, 37, 53, 71`) on an NVIDIA RTX 3090: `SupplyCoupledBalancedGramReg` escapes the 10,000-background persistence trap (`53.4%` vs `0.64%` `LeWM` and `20.56%` `A2-JEPA`) and achieves `100.0%` `5/5`-seed 180-degree RGB swing-up; `DINOv2ControlAdapter` lifts 3D MuJoCo `reacher-easy` shifted-background reach `5.0x` over `SIGReg` (`25.0%` vs `5.0%`); `GramianSubspaceFlowPredictor` resolves bimodal `PushT` docking (`45.1%` vs `15.5%` deterministic L2 IoU, `0.00000` nullspace noise); `GramianCuriosityExplorer` reaches `96.2% +/- 5.0%` shifted-background visual arena goals vs `32.5%` ambient curiosity (`92.2%` vs `1.7%` with `subspace_dim=None` auto-rank); `LeRobotGramRegWorldModel` cuts background nuisance `12.2x` below a matched `Spotlight + SIGReg` ablation on real recorded `lerobot/pusht_image` (`2.0%` vs `24.3%`, `67.1%` vs `3.8%` `LeWM` Top-1) and `9.3x` below `LeWM` on 14-DoF bimanual `ALOHA` (`22.8%` vs `6.1%` Top-1); and `KalmanMinimalGramReg` (`W_H + O_H` duality) recovers exact `2 + 4 = 6` task rank across all 5 seeds on pre-contact 2-stage Pick-and-Insert (`76.0% +/- 22.6%` vs `0.4%` pure `W_H` and `11.8%` `SIGReg + IDM`, `1.2%` vs `91.8%` background nuisance) while reaching `41.2% +/- 6.0%` closed-loop `DINOv2` `PushT` polygon IoU (vs `31.3%` `Spotlight + SIGReg`, `20.5%` `LeWM`, and `46.1%` 1-step pusher-only `W_H`, lifting resting block subspace `R2` from `-0.030` to `+0.258` at `4.8%` vs `42.8%` and `99.4%` shifted-room nuisance).
 - **Version:** `1.0.1`
 - **Language:** `English`
 - **License:** `MIT License`
@@ -89,11 +89,11 @@ Built on the open ecosystems of Meta `DINOv2` & `eb_jepa`, `lejepa` / `stable-wo
 
 ### B. LinkedIn post
 
-I am excited to release `jepa-gramreg v1.0.0` along with our 7-page technical preprint, live Hugging Face Space, and 1-click Google Colab notebook.
+I am excited to release `jepa-gramreg v1.0.1` along with our 8-page technical preprint, live Hugging Face Space, and 1-click Google Colab notebook.
 
 When we tested our `v0.9.0` Controllability-Gramian world model on multi-stage robotic manipulation (`PushT` and 14-DoF bimanual `ALOHA` peg insertion from Hugging Face `LeRobot`), a clean ablation surfaced a classic control-theory boundary: before a robot gripper touches a resting peg or socket on a table, moving the arm joints moves the gripper, not the peg (`B_z = 0`). Filtering strictly by immediate motor controllability suppresses background clutter, but also blinds the policy to passive objects waiting to be grasped.
 
-In `v1.0.0`, we close that gap using Rudolf Kalman's (1960) controllability-observability minimal-realization duality, backed by our 12th machine-checked Lean 4.36.0 theorem (`0 sorry`, `0` custom axioms):
+In `v1.0.1`, we close that gap using Rudolf Kalman's (1960) controllability-observability minimal-realization duality, backed by our 12th machine-checked Lean 4.36.0 theorem (`0 sorry`, `0` custom axioms):
 - `KalmanMinimalGramReg` and `infer_kalman_task_subspace` combine studentized Controllability Gramian modes (`W_H`) with Wachter / Marchenko-Pastur canonical observability modes (`O_H`) in `U_ctrl^perp`, quenching only true `ker W_H n ker O_H` background distractions.
 - Across 5 seeds on 2-stage pre-contact Pick-and-Insert under shifted clutter, `v1.0.1` discovers the exact `2 + 4 = 6` task rank on `5/5` seeds, lifting success from `0.4%` (pure `W_H`) and `11.8%` (`SIGReg + IDM`) to `76.0% +/- 22.6%` while cutting background nuisance `76.5x` (`1.2%` vs `91.8%`).
 - Across real `DINOv2-S/14` camera benchmarks (`MuJoCo dm_control`, `pymunk PushT`, `lerobot/pusht_image`, and 14-DoF `ALOHA`), it pairs sub-patch spatial spotlight pooling with subspace flow matching (`v0.6`), Noisy-TV-immune online curiosity (`v0.7`), and zero-hint auto-rank discovery (`v0.8`).
@@ -108,14 +108,14 @@ Foundation Zenodo Paper 1: https://doi.org/10.5281/zenodo.25316851
 
 ### A. For `huggingface/lerobot` (GitHub Discussion -> Show and Tell)
 
-**Title:** `[Community Plugin] jepa-gramreg v1.0.0: Kalman Minimal-Realization JEPA World Models & Subspace Flow for LeRobot Datasets`
+**Title:** `[Community Plugin] jepa-gramreg v1.0.1: Kalman Minimal-Realization JEPA World Models & Subspace Flow for LeRobot Datasets`
 
 **Body:**
 Hi `LeRobot` team and community,
 
-Sharing a standalone MIT-licensed PyTorch plugin (`jepa-gramreg v1.0.0`) that provides action-conditioned JEPA world-model regularization, episode-boundary transition extraction, and visual Latent-MPC / CEM planning directly on `LeRobotDataset` dictionary batches (`observation.image`, `observation.images.*`, `action`, `episode_index`, `next.done`):
+Sharing a standalone MIT-licensed PyTorch plugin (`jepa-gramreg v1.0.1`) that provides action-conditioned JEPA world-model regularization, episode-boundary transition extraction, and visual Latent-MPC / CEM planning directly on `LeRobotDataset` dictionary batches (`observation.image`, `observation.images.*`, `action`, `episode_index`, `next.done`):
 
-- **Repository & v1.0.0 Release:** https://github.com/TPFLegionaire/jepa-gramre/releases/tag/v1.0.0
+- **Repository & v1.0.1 Release:** https://github.com/TPFLegionaire/jepa-gramre/releases/tag/v1.0.1
 - **Live Gradio Space:** https://huggingface.co/spaces/ManuelBoissiere/jepa-gramreg
 - **30s Colab Quickstart:** https://colab.research.google.com/github/TPFLegionaire/jepa-gramre/blob/main/notebooks/jepa_gramreg_quickstart.ipynb
 
@@ -132,16 +132,16 @@ Happy to contribute an example script or benchmark wrapper if useful to anyone e
 
 ### B. For `galilai-group/stable-worldmodel` or `galilai-group/lejepa` (GitHub Discussion / Issue Showcase)
 
-**Title:** `Drop-in Controllability-Observability Gramian Regularizer, Auto-Rank Subspace Flow, and Noisy-TV Curiosity for Action-Conditioned JEPAs (jepa-gramreg v1.0.0)`
+**Title:** `Drop-in Controllability-Observability Gramian Regularizer, Auto-Rank Subspace Flow, and Noisy-TV Curiosity for Action-Conditioned JEPAs (jepa-gramreg v1.0.1)`
 
 **Body:**
 Hi team,
 
-Thank you for open-sourcing `lejepa`, `le-wm`, and `stable-worldmodel` - they inspired a focused open-source extension we just released at `v1.0.0` (`MIT` license, `torch` + `numpy` core, 12 kernel-checked Lean 4.36.0 theorems with `0 sorry`):
+Thank you for open-sourcing `lejepa`, `le-wm`, and `stable-worldmodel` - they inspired a focused open-source extension we just released at `v1.0.1` (`MIT` license, `torch` + `numpy` core, 12 kernel-checked Lean 4.36.0 theorems with `0 sorry`):
 
 - **GitHub:** https://github.com/TPFLegionaire/jepa-gramre
 - **Live HF Space:** https://huggingface.co/spaces/ManuelBoissiere/jepa-gramreg
-- **Zenodo Preprint #1:** https://doi.org/10.5281/zenodo.25316851 (plus 7-page `v1.0.0` Paper #2 PDF attached to the GitHub release)
+- **Zenodo Preprint #1:** https://doi.org/10.5281/zenodo.25316851 (plus 8-page `v1.0.1` Paper #2 PDF in `docs/papers/`)
 
 `LeJEPAGramRegLoss`, `SupplyCoupledBalancedGramReg`, and `KalmanMinimalGramReg` act as drop-in replacements for isotropic covariance regularization in action-conditioned control pipelines where camera frames carry `>85%` dynamic background distractors, symmetric contact bifurcations (`PushT`), or high-entropy Noisy-TV regions:
 
