@@ -22,8 +22,8 @@ from jepa_gramreg import (
 )
 
 
-def test_version_is_040() -> None:
-    assert jg.__version__ == "0.4.0"
+def test_version_is_at_least_040() -> None:
+    assert tuple(int(x) for x in jg.__version__.split(".")) >= (0, 4, 0)
 
 
 def test_bn_free_logdet_supply_catches_pre_projector_collapse_and_has_no_batch_size_cache_bug() -> None:

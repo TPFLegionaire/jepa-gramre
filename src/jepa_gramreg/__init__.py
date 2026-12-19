@@ -17,11 +17,13 @@ from jepa_gramreg.gramreg import (
     controllable_supply_coupling_loss,
 )
 from jepa_gramreg.integrations import (
+    DINOv2ControlAdapter,
     EBJEPAGramRegLoss,
     LeJEPAGramRegLoss,
     NullspaceGramianAdapter,
     PretrainedViTGramRegAdapter,
     SpatialSoftmaxPool2d,
+    extract_spatial_patch_tokens,
     require_upstream_license_opt_in,
     visible_masked_patch_loss,
 )
@@ -51,7 +53,7 @@ from jepa_gramreg.numerics import (
     temporal_variance_fraction,
 )
 
-__version__ = "0.4.0"
+__version__ = "0.5.0"
 
 __all__ = [
     "__version__",
@@ -61,6 +63,7 @@ __all__ = [
     "AtlasGramReg",
     "BalancedGramReg",
     "BlockSumRoundTripDriftTrigger",
+    "DINOv2ControlAdapter",
     "DirectedLatentMetric",
     "DriftDecision",
     "DriftTrigger",
@@ -87,6 +90,7 @@ __all__ = [
     "controllable_supply_coupling_loss",
     "effective_rank",
     "estimate_linear_dynamics_ridge",
+    "extract_spatial_patch_tokens",
     "farthest_point_chart_indices",
     "fit_affine_dynamics_ridge",
     "ledoit_wolf_covariance",

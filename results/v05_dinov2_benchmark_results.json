@@ -1,0 +1,200 @@
+{
+  "version": "0.5.0",
+  "backbone": "vit_small_patch14_dinov2.lvd142m",
+  "backbone_license": "Apache-2.0",
+  "device": "NVIDIA GeForce RTX 3090",
+  "elapsed_seconds": 1023.35,
+  "seeds": [
+    11,
+    23,
+    37,
+    53,
+    71
+  ],
+  "dm_control_cartpole_balance": {
+    "seeds": [
+      11,
+      23,
+      37,
+      53,
+      71
+    ],
+    "bg_clutter_pixels_pct": 90.61,
+    "mean_norm_return_1000": {
+      "sigreg": 261.4,
+      "a2_jepa": 615.3,
+      "v05_gramreg": 719.4
+    },
+    "std_norm_return_1000": {
+      "sigreg": 67.6,
+      "a2_jepa": 123.9,
+      "v05_gramreg": 109.5
+    },
+    "mean_upright_pct": {
+      "sigreg": 0.0,
+      "a2_jepa": 11.7,
+      "v05_gramreg": 26.7
+    },
+    "mean_pole_angle_r2": {
+      "sigreg": 0.117,
+      "a2_jepa": 0.583,
+      "v05_gramreg": 0.726
+    },
+    "mean_nuisance_variance_pct": {
+      "sigreg": 93.6,
+      "a2_jepa": 80.4,
+      "v05_gramreg": 20.9
+    },
+    "per_seed_upright_pct": {
+      "sigreg": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "a2_jepa": [
+        16.7,
+        8.3,
+        0.0,
+        16.7,
+        16.7
+      ],
+      "v05_gramreg": [
+        8.3,
+        33.3,
+        33.3,
+        0.0,
+        58.3
+      ]
+    },
+    "per_seed_return_1000": {
+      "sigreg": [
+        245.8,
+        200.9,
+        275.6,
+        384.1,
+        200.7
+      ],
+      "a2_jepa": [
+        711.8,
+        674.9,
+        371.5,
+        676.0,
+        642.5
+      ],
+      "v05_gramreg": [
+        607.8,
+        815.8,
+        788.3,
+        566.0,
+        819.1
+      ]
+    }
+  },
+  "dm_control_reacher_easy": {
+    "seeds": [
+      11,
+      23,
+      37,
+      53,
+      71
+    ],
+    "bg_clutter_pixels_pct": 90.96,
+    "mean_target_reach_pct": {
+      "sigreg": 5.0,
+      "a2_jepa": 13.3,
+      "v05_gramreg": 25.0
+    },
+    "std_target_reach_pct": {
+      "sigreg": 6.7,
+      "a2_jepa": 4.1,
+      "v05_gramreg": 13.9
+    },
+    "mean_final_dist_cm": {
+      "sigreg": 24.09,
+      "a2_jepa": 23.67,
+      "v05_gramreg": 13.55
+    },
+    "mean_finger_xy_r2": {
+      "sigreg": -0.05,
+      "a2_jepa": 0.093,
+      "v05_gramreg": 0.483
+    },
+    "per_seed_reach_pct": {
+      "sigreg": [
+        8.3,
+        0.0,
+        0.0,
+        0.0,
+        16.7
+      ],
+      "a2_jepa": [
+        16.7,
+        8.3,
+        16.7,
+        8.3,
+        16.7
+      ],
+      "v05_gramreg": [
+        25.0,
+        33.3,
+        41.7,
+        25.0,
+        0.0
+      ]
+    }
+  },
+  "pymunk_pusht_rigid_body": {
+    "seeds": [
+      11,
+      23,
+      37,
+      53,
+      71
+    ],
+    "mean_t_goal_coverage_pct": {
+      "sigreg": 25.6,
+      "a2_jepa": 23.5,
+      "v05_gramreg": 34.1
+    },
+    "std_t_goal_coverage_pct": {
+      "sigreg": 2.4,
+      "a2_jepa": 4.8,
+      "v05_gramreg": 7.1
+    },
+    "mean_success_ge70_pct": {
+      "sigreg": 3.3,
+      "a2_jepa": 0.0,
+      "v05_gramreg": 1.7
+    },
+    "mean_block_pose_r2": {
+      "sigreg": -0.023,
+      "a2_jepa": -0.007,
+      "v05_gramreg": 0.613
+    },
+    "per_seed_coverage_pct": {
+      "sigreg": [
+        26.8,
+        22.4,
+        23.8,
+        25.4,
+        29.4
+      ],
+      "a2_jepa": [
+        31.4,
+        26.0,
+        22.5,
+        20.3,
+        17.5
+      ],
+      "v05_gramreg": [
+        30.8,
+        22.2,
+        40.0,
+        35.7,
+        41.9
+      ]
+    }
+  }
+}

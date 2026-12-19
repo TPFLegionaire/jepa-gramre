@@ -5,7 +5,7 @@ Controllability-Gramian spectral regularization, BatchNorm-free supply-demand co
 [![Zenodo DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25316851.svg)](https://doi.org/10.5281/zenodo.25316851)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Lean 4.36.0](https://img.shields.io/badge/Lean-4.36.0%20(8%20theorems%2C%200%20sorry%2C%200%20custom%20axioms)-blue.svg)](lean/)
-[![Version](https://img.shields.io/badge/Release-v0.4.0-16a34a.svg)](pyproject.toml)
+[![Version](https://img.shields.io/badge/Release-v0.5.0-16a34a.svg)](pyproject.toml)
 
 <p align="center">
   <img src="docs/assets/card1_pixel_rollout_comparison.gif" alt="Closed-loop 64x64 RGB CartPole stabilization under moving visual distractors: Balanced-GramReg keeps the pole upright while isotropic LeJEPA SIGReg drops it" width="840" />
@@ -20,7 +20,7 @@ Controllability-Gramian spectral regularization, BatchNorm-free supply-demand co
 
 Self-supervised world models predict future states in an abstract embedding space rather than reconstructing every camera pixel. To stop the encoder from collapsing every input to the same constant vector, standard libraries add an isotropic variance and covariance penalty (`VICReg` or `SIGReg`) that forces every embedding axis to have equal unit variance ($\Sigma_z \to I_D$).
 
-Equal variance works well for static image classification, but breaks continuous physical control across four distinct failure walls, which `jepa-gramreg` resolves across four modular releases:
+Equal variance works well for static image classification, but breaks continuous physical control across five distinct failure walls, which `jepa-gramreg` resolves across five modular releases:
 
 1. **Unstable balance under visual clutter (`v0.1.0` `BalancedGramReg`):** An unstable tilt grows exponentially over $H$ prediction steps, so forcing unit variance forces the encoder to shrink small initial tilt angles exponentially by $|\lambda_{\max}|^{-H}$ while giving background clutter equal variance. `BalancedGramReg` shapes latent covariance toward a floor-anchored, log-tempered **Controllability Gramian** $\Sigma_{\text{Gram}} = U_{\text{ctrl}} \operatorname{diag}(w) U_{\text{ctrl}}^\top$ and quenches uncontrollable distractor nullspaces ($\ker W_H$).
 2. **Dead-end detours and mid-episode disturbances (`v0.2.0` `WaypointAdapter` + `BlockSumRoundTripDriftTrigger`):** Fast `<0.5 ms` action operators get trapped inside U-shaped dead-end walls, while querying a global reachability graph at every step is computationally expensive (e.g., `16 s/move` for 320-rollout CEM on local GPUs). `WaypointAdapter` tracks episode-start topological waypoints at `<0.2 ms` per step and uses identifiable $k$-step action block-sums to re-query the global graph only when an external shove or dynamic obstacle deflects the agent (`90.8%` RGB goal reach at **`5.0x` fewer global planner calls**), with `v0.4.0` component-level diagnosis separating **encoder OOD visual shifts** from **predictor physical force shifts**.
@@ -29,6 +29,11 @@ Equal variance works well for static image classification, but breaks continuous
    - **Escaping persistent-background & multi-dimensional clutter traps (`Theorems 7 & 8`):** Action-blind objectives (`LeJEPA`, `LeWorldModel`, `SADL`) collapse to `~1%` chance whenever a nuisance background persists longer than the task state (`arXiv:2612.26987`), while keeping isotropic `SIGReg` alongside an inverse-dynamics head (`A²-JEPA`, `arXiv:2612.28528`) still fills the remaining $D - d_{\text{ctrl}}$ channels with unit-variance background clutter (`89.6%` nuisance variance). `SupplyCoupledBalancedGramReg` quenches both slow backgrounds and fast moving distractors to **`4.7%` nuisance variance** (`53.4%` vs `20.6%` `A²-JEPA` and `0.6%–1.4%` `LeWM`/`SADL`/`Frame-Diff` under shifted backgrounds).
    - **BatchNorm-free controllable supply coupling (`5/5` seeds at `100.0%`):** Coupling pre-projector log-determinant capacity $k(H) = \frac{1}{D \log(1+\alpha)}\log\det(I + \alpha \Sigma_{\text{LW}}(H))$ and Hadamard off-diagonal decorrelation strictly to controllable Gramian demand eliminates `v0.3.0`'s `2/5` pre-projector seed collapse—lifting `180-degree` RGB Swing-Up from `66.2%` (`[96.9%, 26.6%, 7.8%, 100%, 100%]`) to **`100.0%` across all `5/5` seeds (`[100%, 100%, 100%, 100%, 100%]`)** without `BatchNorm1d` temporal leakage or cached-`D(0)` batch-size drift.
    - **Zero-inference-overhead `16×16` Patch-ViT micro-adapter:** Replaces spatial `1×1 AvgPool` (capped at `R² = 0.528`, `9.1%` control by the Data Processing Inequality) with a `1×1` token keypoint filter + contrast-invariant `SpatialSoftmaxPool2d` + visible-patch anchoring (`context_weight = 0.50`, `encoder_lr = 2e-6` in `bfloat16`, teacher and token-predictor discarded at test time), reaching **`R² = 0.996`**, **`100.0%` nominal control**, and **`99.4%` OOD shifted-lighting control**.
+5. **Pretrained Meta `DINOv2-S/14` (`Apache-2.0`) on 3D MuJoCo `dm_control` and rigid-body `PushT` (`v0.5.0` `DINOv2ControlAdapter` + spotlight-attended sub-patch value readout):** On real `14×14`-pixel `DINOv2` tokens where `>90%` of camera pixels are moving video distractors and goal images come from unseen background scenes ($A_{\text{goal}} \neq A_{\text{ep}}$), spatial `1×1 AvgPool` blurs thin joints and T-blocks (`Finger XY R² = -0.050`, `PushT Pose R² = -0.023`), while coordinate-only `SpatialSoftmax` loses sub-patch orientation inside `14×14` tiles. `DINOv2ControlAdapter` pairs contrast-invariant keypoint coordinates `(exp_x, exp_y)` with spotlight-attended sub-patch `DINOv2` value vectors and `SupplyCoupledBalancedGramReg`, cutting uncontrollable nuisance variance on 3D MuJoCo `cartpole-balance` from `93.6%` (`SIGReg`) and `80.4%` (`A²-JEPA`) down to **`20.9%`** (`719.4 / 1000` return vs `261.4` `SIGReg`), lifting shifted-background 3D MuJoCo `reacher-easy` goal reach **`5.0x` over `SIGReg`** (`25.0%` vs `5.0%`, `XY R² = 0.483`), and lifting rigid-body `PushT` pose decoding from `R² = -0.023` (`SIGReg`) and `-0.007` (`A²-JEPA`) to **`R² = 0.613`** (`34.1%` vs `23.5%–25.6%` polygon IoU).
+
+<p align="center">
+  <img src="docs/assets/card8_v05_community_benchmarks.png" alt="v0.5.0 5-seed RTX 3090 community benchmarks on real pretrained Meta DINOv2-S/14 across video-distracted 3D MuJoCo CartPole-Balance, Reacher-Easy, and rigid-body PushT" width="900" />
+</p>
 
 <p align="center">
   <img src="docs/assets/card7_v04_chen_escape_and_5seed_atlas.png" alt="v0.4.0 5-seed RTX 3090 results: (A) Chen 10,000-background slow+fast distractor escape at D=16, (B) 100.0% 5/5-seed 180-degree RGB Swing-Up eliminating v0.3 seed collapse, and (C) 16x16 Patch-ViT micro-adapter at 2e-6 LR reaching R2=0.996 and 100.0% nominal / 99.4% OOD control" width="900" />
@@ -76,6 +81,20 @@ Three subtle traps remained in recent 2026 world-model papers, and `v0.4.0` clos
 - **Fixing unlucky training seeds (`5/5` at `100%`):** In `v0.3.0`, three random training seeds hit `97%–100%` on `180-degree` swing-up, while two unlucky seeds collapsed early (`27%` and `8%`) because the deep visual backbone went flat before the final projection layer noticed. `v0.4.0` monitors the backbone directly with a BatchNorm-free volume meter (`bn_free_logdet_capacity`), bringing **every single seed (`5/5`) to `100.0%`**.
 - **Finding a thin needle across 256 camera tiles (`PretrainedViTGramRegAdapter`):** Modern Vision Transformers (`DINOv3`, `V-JEPA 2.1`) chop an image into `16×16 = 256` tiles. Averaging all `256` tiles together (`1×1 AvgPool`) blurs a 2-pixel pendulum rod into `98%` background color (`9.1%` control). `PretrainedViTGramRegAdapter` places a lightweight keypoint spotlight (`SpatialSoftmaxPool2d`) over the `256` tiles while gently anchoring visible tiles at learning rate `2e-6`, hitting **`100.0%` control** (`99.4%` even when room brightness and contrast shift abruptly) with **zero extra backbone cost at deployment**.
 
+### 5. Reading what is *inside* the spotlight tile on real `DINOv2` + 3D MuJoCo and `PushT` (`v0.5.0`)
+
+When you move from small `4×4`-pixel synthetic tiles to Meta's real pretrained **`DINOv2-S/14`** (`14×14` pixels per tile), a subtle new problem appears: an entire pole tilt or T-block corner rotation can happen *inside a single `14×14`-pixel tile* without changing which tile lights up. If a spotlight readout only reports *"tile `(row 5, col 6)` lit up"* (`(x, y)` coordinates alone), it misses the sub-tile angle; if instead you average all `100` tiles (`1×1 AvgPool`), `91%` of the average is flashing background video.
+
+`DINOv2ControlAdapter` solves both at once: the spatial spotlight zeros out the `91%` uncontrollable background tiles, records where the robot tiles sit `(x, y)`, *and* reads `DINOv2`'s rich edge-orientation features directly from inside the lit-up foreground tiles (`attended_value_dim = 6`), while `SupplyCoupledBalancedGramReg` empties uncontrollable background channels even when the goal photograph was taken in front of a completely different video scene.
+
+<p align="center">
+  <img src="docs/assets/card8_dmcontrol_dinov2_comparison.gif" alt="3D MuJoCo dm_control CartPole-Balance with 91% moving video background on pretrained DINOv2-S/14: AvgPool + SIGReg drops the pole while jepa-gramreg v0.5 holds upright" width="620" />
+</p>
+
+<p align="center">
+  <img src="docs/assets/card9_pusht_dinov2_comparison.gif" alt="2D pymunk rigid-body PushT with moving video table and autonomous bouncing distractor pucks on pretrained DINOv2-S/14: AvgPool + SIGReg vs jepa-gramreg v0.5" width="620" />
+</p>
+
 ## Formal vs. empirical scope
 
 To keep machine-checked algebra separate from non-convex deep-learning experiments, the table below lists what the Lean 4.36.0 kernel proves (`8` theorems, `0 sorry`, `0 native_decide`, `0` custom axioms, `-DwarningAsError=true`; full index in [`lean/declarations.tsv`](lean/declarations.tsv)) versus what PyTorch benchmarks measure.
@@ -90,10 +109,29 @@ To keep machine-checked algebra separate from non-convex deep-learning experimen
 | **Theorem 6 (`v0.3`):** Around any closed periodic cycle $h_N = h_0$ (discrete $S^1$), global tangent increments sum identically to zero, whereas a two-chart atlas at any separated posture $h_m \neq h_0$ preserves strictly positive squared sensitivity on both charts. | **Lean 4.36.0 kernel** (`0 sorry`, core `Int`) | Periodic discrete embedding $h: \mathbb{N} \to \mathbb{Z}$ with $h_N = h_0$ and $h_m \neq h_0$. | [`lean/AtlasStatement.lean`](lean/AtlasStatement.lean), [`lean/AtlasProof.lean`](lean/AtlasProof.lean) |
 | **Theorem 7 (`v0.4`):** Whenever uncontrollable background $A$ ($W_H = 0$) has strictly lower refresh cost than controllable state $D$ ($r_A < r_D$, i.e. $\alpha > \beta$ in `arXiv:2612.26987`), every action-blind marginal objective prefers $A$, whereas `Balanced-GramReg` nullspace quenching + IDM strictly reverses the global preference to $D$ whenever $\lambda_{\text{gram}} v^2 + \lambda_{\text{idm}}(\sigma_u^2 - \text{err}_u) > (r_D - r_A)v$. | **Lean 4.36.0 kernel** (`0 sorry`, `0` custom axioms, core `Int`) | Two-factor refresh cost decomposition at matched unit variance $v > 0$. | [`lean/ChenEscapeStatement.lean`](lean/ChenEscapeStatement.lean), [`lean/ChenEscapeProof.lean`](lean/ChenEscapeProof.lean) |
 | **Theorem 8 (`v0.4`):** In $1 + K_{\text{null}}$ latent dimensions ($K_{\text{null}} \ge 1$), isotropic `SIGReg + IDM` (`A²-JEPA`) suffers background-clutter dominance ($K_{\text{null}} \cdot \text{bg\_shift} > \text{ctrl\_signal}$), whereas `Balanced-GramReg` nullspace quenching preserves controllable-signal dominance ($K_{\text{null}} \cdot \varepsilon_{\text{shift}} < \text{ctrl\_signal}$). | **Lean 4.36.0 kernel** (`0 sorry`, `0` custom axioms, core `Int`) | Orthogonal controllable + $K_{\text{null}}$ uncontrollable subspace decomposition under background shift. | [`lean/ChenEscapeProof.lean`](lean/ChenEscapeProof.lean) |
+| **Pretrained Meta `DINOv2-S/14` (`Apache-2.0`) on 3D MuJoCo `dm_control` & `pymunk` `PushT` across 5 seeds (`v0.5`):** `719.4 / 1000` return (`20.9%` nuisance vs `93.6%` `SIGReg` / `80.4%` `A²-JEPA`) on `cartpole-balance`, `25.0%` vs `5.0%` (`5.0x`) shifted-BG reach on `reacher-easy`, and `R² = 0.613` vs `-0.023` (`34.1%` vs `25.6%` IoU) on `PushT`. | **Empirical PyTorch + MuJoCo 4.2 + Pymunk** (RTX 3090, `140x140` RGB, `vit_small_patch14_dinov2.lvd142m`) | Identical downstream `Q = I` LQR (`cartpole`) and Latent MPC/CEM (`reacher`, `PushT`); deterministic L2 predictor still averages symmetric left/right `PushT` contact modes (`C04` scope). | [`benchmarks/v05_dinov2_community_benchmarks.py`](benchmarks/v05_dinov2_community_benchmarks.py), [`results/v05_dinov2_benchmark_results.json`](results/v05_dinov2_benchmark_results.json) |
 | **Nonlinear RGB ConvNet & `16×16` Patch-ViT control across 5 seeds (`11, 23, 37, 53, 71`):** `100.0%` upright RGB Pendulum, `82.3%` upright RGB CartPole, `90.8%` RGB U-Maze drift recovery (`5.0x` fewer graph calls), **`100.0%` (`5/5` seeds) RGB `180-deg` Swing-Up**, and **`100.0%` nominal / `99.4%` OOD lighting `16×16` ViT control (`R² = 0.996`)**. | **Empirical PyTorch** (RTX 3090, `64x64` RGB pairs with moving distractors) | Continuous Adam/AdamW optimization over nonlinear encoders; Lean does not verify non-convex SGD trajectories. | [`benchmarks/`](benchmarks/), [`results/`](results/) |
-| **High-dimension ViT, BN-free supply, contrast-invariant SpatialSoftmax, and security guards:** zero `NaN` backward gradients (`fp32`/`bf16`/MPS), batch-size-invariant log-det supply, affine-lighting invariance, and `weights_only=True` static audit. | **Automated `pytest` suite** (`17/17` unit tests + `autograd.gradcheck`) | `float64` thin-SVD & Lorentzian-damped `eigh`, Ledoit-Wolf shrinkage, `slogdet`, and step-45 DARE residual guard (`<= 1e-4`). | [`src/jepa_gramreg/`](src/jepa_gramreg/), [`tests/`](tests/) |
+| **High-dimension ViT, DINOv2/DINOv3 prefix stripping, sub-patch value readout, BN-free supply, and security guards:** zero `NaN` backward gradients (`fp32`/`bf16`/MPS), batch-size-invariant log-det supply, affine-lighting invariance, and `weights_only=True` static audit. | **Automated `pytest` suite** (`23/23` unit tests + `autograd.gradcheck`) | `float64` thin-SVD & Lorentzian-damped `eigh`, Ledoit-Wolf shrinkage, `slogdet`, and step-45 DARE residual guard (`<= 1e-4`). | [`src/jepa_gramreg/`](src/jepa_gramreg/), [`tests/`](tests/) |
 
 ## Benchmark evidence (5 seeds: `11, 23, 37, 53, 71`)
+
+### v0.5.0: Real pretrained Meta `DINOv2-S/14` (`Apache-2.0`) on video-distracted 3D MuJoCo `dm_control` and rigid-body `PushT`
+
+All three methods train on identical `140×140` video-distracted transitions (`10×10 = 100` `DINOv2-S/14` spatial tokens, `>90%` uncontrollable moving background pixels) and are evaluated closed-loop against visual Goal Images captured in front of **unseen shifted video backgrounds** ($A_{\text{goal}} \neq A_{\text{ep}}$) using **identical** downstream controllers (`Q = I_8` guarded LQR on `cartpole-balance`, 3-step Latent MPC shooting on `reacher-easy`, and 2-iteration Latent CEM on `PushT`):
+
+| Community Benchmark (`vit_small_patch14_dinov2.lvd142m`, 5 seeds: `11, 23, 37, 53, 71`) | Metric | `DINOv2 AvgPool + SIGReg` (`LeWM`) | `DINOv2 AvgPool + A²-JEPA` (`SIGReg + IDM`) | **`jepa-gramreg v0.5.0` (`DINOv2ControlAdapter + GramReg`)** |
+| :--- | :--- | :---: | :---: | :---: |
+| **3D MuJoCo `dm_control: cartpole-balance`** (`90.6%` video clutter) | Normalized Return (`/ 1000`) | `261.4 ± 67.6` | `615.3 ± 123.9` | **`719.4 ± 109.5`** (`2.75x` `SIGReg`) |
+| | Upright Survival (`%`) | `0.0%` | `11.7%` | **`26.7%`** (up to `58.3%`) |
+| | Held-Out Pole Angle $R^2$ | `0.117` | `0.583` | **`0.726`** (up to `0.917`) |
+| | Uncontrollable Nuisance Variance (`%`) | `93.6%` | `80.4%` (Thm 8) | **`20.9%`** (`3.8x` cleaner than `A²-JEPA`) |
+| **3D MuJoCo `dm_control: reacher-easy`** (`91.0%` video clutter) | Shifted-BG Target Reach (`%`) | `5.0%` | `13.3%` | **`25.0%`** (`5.0x` `SIGReg`, up to `41.7%`) |
+| | Final Fingertip Distance (`cm`, lower is better) | `24.09 cm` | `23.67 cm` | **`13.55 cm`** (`43%` error reduction) |
+| | Held-Out Fingertip `(x, y)` $R^2$ | `-0.050` | `0.093` | **`0.483`** (`5.2x` `A²-JEPA`) |
+| **2D Rigid-Body `pymunk + shapely` `PushT`** (video table + 2 pucks) | Held-Out T-Block Pose `(x, y, \phi)` $R^2$ | `-0.023` | `-0.007` | **`0.613`** (up to `0.824`) |
+| | Shapely T-Goal Polygon Coverage (`%`) | `25.6%` | `23.5%` | **`34.1%`** (up to `41.9%`) |
+
+---
 
 ### v0.4.0: Persistent-background escape (`D = 16`), `5/5`-seed `180°` RGB Swing-Up, and `16×16` Patch-ViT micro-adaptation
 
@@ -201,6 +239,9 @@ pip install -e .
 
 # Include pytest for running the verification suite:
 pip install -e ".[dev]"
+
+# Optional community benchmark & interactive Gradio Space stack (MuJoCo dm_control, timm DINOv2, pymunk PushT, Gradio):
+pip install -e ".[benchmarks]"
 ```
 
 The Python wheel requires only `torch>=2.1` and `numpy>=1.24`. It contains no local CUDA wheel pins (`+cuXXX`) and does not require Lean or `elan` at runtime.
@@ -228,17 +269,32 @@ atlas = AtlasGramReg(num_charts=8, chart_coord_dim=4, horizon=5, supply_weight=0
 atlas_loss, atlas_diag = atlas(z_t, a_t, z_next, h_t=backbone_h_t, return_diagnostics=True)
 ```
 
-### 2. Micro-adapting pretrained patch Vision Transformers (`DINOv3` / `V-JEPA 2.1`, `v0.4.0`)
+### 2. Turnkey `DINOv2ControlAdapter` & pretrained patch ViTs (`DINOv2` / `DINOv3` / `V-JEPA 2.1`, `v0.4.0` + `v0.5.0`)
 
 ```python
 import torch
-from jepa_gramreg import PretrainedViTGramRegAdapter
+from jepa_gramreg import DINOv2ControlAdapter, PretrainedViTGramRegAdapter
 
+# Turnkey Meta DINOv2-S/14 (Apache-2.0) wrapper with automatic [CLS] stripping,
+# spotlight keypoint + sub-patch value pooling, and top-2 block micro-adaptation:
+dino_ctrl = DINOv2ControlAdapter.from_pretrained(
+    "vit_small_patch14_dinov2.lvd142m",
+    upstream_license="Apache-2.0",
+    accept_upstream_license=True,
+    unfreeze_last_n_blocks=2,
+    latent_dim=4,
+    spatial_channels=8,
+    attended_value_dim=6,
+)
+z_pair, h_pre, raw_tokens = dino_ctrl.encode_pair(img_prev_01, img_curr_01)
+
+# Or attach PretrainedViTGramRegAdapter directly to DINOv3 (num_prefix_tokens=5: 1 CLS + 4 registers):
 adapter = PretrainedViTGramRegAdapter(
     token_dim=1024,          # e.g. DINOv3-L or V-JEPA 2.1-L patch token dim
     latent_dim=8,
-    spatial_channels=32,
-    grid_hw=(16, 16),
+    spatial_channels=16,
+    attended_value_dim=6,
+    num_prefix_tokens=5,
     context_weight=0.50,     # 360-JEPA visible-patch anchor weight
 )
 
@@ -289,16 +345,22 @@ if step_result.needs_global_replan and step_result.drift_decision is not None:
     print("Drift detected:", step_result.drift_decision.dominant_cause)
 ```
 
-## Reproducing unit tests, Lean 4 proofs, and RTX 3090 benchmarks
+## Reproducing unit tests, Lean 4 proofs, RTX 3090 benchmarks, and Gradio Space explorer
 
 ```bash
-# 1. Run all 17 Python unit tests (ViT D>>m*H, bf16, BN-free supply, contrast-invariant SpatialSoftmax, drift diagnosis)
+# 1. Run all 23 Python unit tests (DINOv2/v3 prefix stripping, sub-patch value readout, bf16, BN-free supply, Gradio app)
 pytest -q
 
 # 2. Compile and audit all 8 Lean 4.36.0 theorems (0 sorry, 0 native_decide, 0 custom axioms, -DwarningAsError=true)
 python scripts/verify_lean_zero_sorry.py
 
-# 3. Reproduce the Paper #2 Gate probes and 5-seed v0.2 / v0.3 / v0.4 RGB benchmarks + cards
+# 3. Reproduce the 5-seed v0.5.0 real DINOv2-S/14 community benchmarks (MuJoCo dm_control + pymunk PushT) & rollout GIFs
+python benchmarks/v05_dinov2_community_benchmarks.py
+
+# 4. Launch the interactive Gradio / Hugging Face Space DINOv2 keypoint & Gramian explorer
+python app/gradio_space_app.py
+
+# 5. Reproduce earlier Paper #2 Gate probes and 5-seed v0.2 / v0.3 / v0.4 RGB benchmarks + cards
 python benchmarks/paper2_gate_probe.py
 python benchmarks/v02_v03_visual_benchmarks.py
 python benchmarks/v04_benchmarks_and_cards.py
@@ -313,7 +375,8 @@ python benchmarks/v04_benchmarks_and_cards.py
 - **EB-JEPA (`facebookresearch/eb_jepa`):** Basile Terver, Randall Balestriero, Megi Dervishi, David Fan, Quentin Garrido, Tushar Nagarajan, Koustuv Sinha, Wancong Zhang, Mike Rabbat, Yann LeCun, and Amir Bar (*A Lightweight Library for Energy-Based Joint-Embedding Predictive Architectures*, 2026, [`arXiv:2602.03604`](https://arxiv.org/abs/2602.03604), [GitHub](https://github.com/facebookresearch/eb_jepa), Apache-2.0).
 - **LeJEPA (`galilai-group/lejepa`):** Randall Balestriero and Yann LeCun (*LeJEPA: Provable and Scalable Self-Supervised Learning Without the Heuristics*, 2025, [`arXiv:2511.08544`](https://arxiv.org/abs/2511.08544), [GitHub](https://github.com/galilai-group/lejepa)).
 - **LeWorldModel & stable-worldmodel (`lucas-maes/le-wm`, `galilai-group/stable-worldmodel`):** Lucas Maes, Quentin Le Lidec, Damien Scieur, Yann LeCun, Randall Balestriero, and collaborators (*LeWorldModel*, 2026, [`arXiv:2603.19312`](https://arxiv.org/abs/2603.19312), [GitHub](https://github.com/lucas-maes/le-wm); *stable-worldmodel*, 2026, `arXiv:2605.21800`, [GitHub](https://github.com/galilai-group/stable-worldmodel), MIT).
-- **DINO-WM (`gaoyuezhou/dino_wm`):** Gaoyue Zhou, Hengkai Pan, Yann LeCun, and Lerrel Pinto (*DINO-WM*, 2024, [`arXiv:2411.04983`](https://arxiv.org/abs/2411.04983), [GitHub](https://github.com/gaoyuezhou/dino_wm)).
+- **DINO-WM (`gaoyuezhou/dino_wm`) & Meta DINOv2 (`facebookresearch/dinov2`, `huggingface/pytorch-image-models`):** Gaoyue Zhou, Hengkai Pan, Yann LeCun, and Lerrel Pinto (*DINO-WM*, 2024, [`arXiv:2411.04983`](https://arxiv.org/abs/2411.04983), [GitHub](https://github.com/gaoyuezhou/dino_wm)); Maxime Oquab, Timothée Darcet, Théo Moutakanni, Huy Vo, Marc Szafraniec, Vasil Khalidov, Pierre Fernandez, Daniel Haziza, Francisco Massa, Alaaeldin El-Nouby, Mahmoud Assran, Nicolas Ballas, Wojciech Galuba, Russell Howes, Po-Yao Huang, Shang-Wen Li, Ishan Misra, Michael Rabbat, Vasu Sharma, Gabriel Synnaeve, Hu Xu, Hervé Jegou, Julien Mairal, Patrick Labatut, Armand Joulin, and Piotr Bojanowski (*DINOv2: Learning Robust Visual Features without Supervision*, TMLR 2024, [`arXiv:2304.07193`](https://arxiv.org/abs/2304.07193), [GitHub](https://github.com/facebookresearch/dinov2), Apache-2.0); Ross Wightman (`timm`, Apache-2.0).
+- **Community continuous-control & contact manipulation suites (`google-deepmind/dm_control`, Distracting Control Suite, `Push-T`):** Yuval Tassa, Yotam Doron, Alistair Muldal, Tom Erez, Yazhe Li, Diego de Las Casas, David Budden, Abbas Abdolmaleki, Josh Merel, Andrew Lefrancq, Timothy Lillicrap, and Martin Riedmiller (*DeepMind Control Suite*, 2018, [`arXiv:1801.00690`](https://arxiv.org/abs/1801.00690), Apache-2.0); Austin Stone, Oscar Ramirez, Kurt Konolige, and Rico Jonschkowski (*The Distracting Control Suite*, 2021, [`arXiv:2101.02722`](https://arxiv.org/abs/2101.02722)); Cheng Chi, Zhenjia Xu, Siyuan Feng, Eric Cousineau, Yilun Du, Benjamin Burchfiel, Russ Tedrake, and Shuran Song (*Diffusion Policy: Visuomotor Policy Learning via Action Diffusion* / `Push-T`, RSS 2023 / IJRR 2024, [`arXiv:2303.04137`](https://arxiv.org/abs/2303.04137)).
 
 ### Impossibility results, demand-supply geometry, identifiability, and slow-feature mitigations
 - **Formal JEPA impossibility theorems (`jsmy-CTH/why-jepa-can-fail`):** Tianhao Chen (*Why JEPA and LeJEPA Can Fail at Every Global Optimum: A Mathematical Impossibility Result for Predictive Representation Learning*, December 2026, `arXiv:2612.26987`, [GitHub](https://github.com/jsmy-CTH/why-jepa-can-fail)), motivating our Lean 4 Theorems 7–8 and strict `-DwarningAsError=true` / `declarations.tsv` verification hygiene.

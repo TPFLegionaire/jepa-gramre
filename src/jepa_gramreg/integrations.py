@@ -7,6 +7,7 @@ or misrepresented as MIT-licensed assets.
 
 from __future__ import annotations
 
+import os
 from typing import Callable
 
 import torch
@@ -184,8 +185,13 @@ class NullspaceGramianAdapter(nn.Module):
         self.riccati_converged: bool = False
 
     def forward(self, z_frozen: Tensor) -> Tensor:
-        zc = z_frozen - self.mean_z.to(device=z_frozen.device, dtype=z_frozen.dtype)
-        return zc @ self.proj_w.to(device=z_frozen.device, dtype=z_frozen.dtype)
+        orig_dt = z_frozen.dtype if z_frozen.dtype.is_floating_point else torch.float32
+        z32 = z_frozen.to(dtype=torch.float32)
+        mu32 = self.mean_z.to(device=z_frozen.device, dtype=torch.float32)
+        w32 = self.proj_w.to(device=z_frozen.device, dtype=torch.float32)
+        with torch.amp.autocast(device_type=z_frozen.device.type, enabled=False):
+            out = (z32 - mu32) @ w32
+        return out.to(dtype=orig_dt)
 
     @torch.no_grad()
     def fit_closed_form(
@@ -288,8 +294,13 @@ class SpatialSoftmaxPool2d(nn.Module):
             raise ValueError("temperature must be > 0.")
         self.temperature = float(temperature)
 
-    def forward(self, feat_map: Tensor, *, grid_hw: tuple[int, int] | None = None) -> Tensor:
-        """Accepts `[B, C, H, W]` feature maps or `[B, N_patches, C]` ViT patch tokens."""
+    def forward_with_attention(
+        self,
+        feat_map: Tensor,
+        *,
+        grid_hw: tuple[int, int] | None = None,
+    ) -> tuple[Tensor, Tensor]:
+        """Return `(pooled [B, 3*C], spatial_attn [B, C, H*W])` for attended value readout & heatmaps."""
         if feat_map.ndim == 3:
             bsz, n_tok, channels = feat_map.shape
             if grid_hw is None:
@@ -326,7 +337,13 @@ class SpatialSoftmaxPool2d(nn.Module):
         exp_y = torch.sum(attn * coords_y, dim=-1)
         peak_salience = flat_norm.amax(dim=-1) * 0.25
         pooled = torch.cat([exp_x, exp_y, peak_salience], dim=-1)
-        return pooled.to(dtype=orig_dtype if orig_dtype.is_floating_point else torch.float32)
+        out_dt = orig_dtype if orig_dtype.is_floating_point else torch.float32
+        return pooled.to(dtype=out_dt), attn
+
+    def forward(self, feat_map: Tensor, *, grid_hw: tuple[int, int] | None = None) -> Tensor:
+        """Accepts `[B, C, H, W]` feature maps or `[B, N_patches, C]` ViT patch tokens."""
+        pooled, _ = self.forward_with_attention(feat_map, grid_hw=grid_hw)
+        return pooled
 
 
 def visible_masked_patch_loss(
@@ -378,14 +395,50 @@ def visible_masked_patch_loss(
     }
 
 
+def extract_spatial_patch_tokens(
+    tokens: Tensor,
+    *,
+    num_prefix_tokens: int = 0,
+    grid_hw: tuple[int, int] | None = None,
+) -> tuple[Tensor, tuple[int, int]]:
+    """Strip `[CLS]` and register prefix tokens (`DINOv2`: 1, `DINOv3`: 5, `V-JEPA`: 0) cleanly.
+
+    Prevents silent spatial-grid misalignment when passing `model.forward_features(img)` outputs
+    of shape `[B, P + H*W, D]` into 2D spatial pooling or masked-patch objectives.
+    """
+    if tokens.ndim != 3:
+        raise ValueError(f"Expected 3D token tensor [B, N_tot, D], got {tuple(tokens.shape)}.")
+    if num_prefix_tokens < 0 or num_prefix_tokens >= tokens.shape[1]:
+        raise ValueError(f"Invalid num_prefix_tokens={num_prefix_tokens} for N={tokens.shape[1]}.")
+
+    spatial = tokens[:, num_prefix_tokens:, :]
+    n_sp = spatial.shape[1]
+    if grid_hw is not None:
+        if grid_hw[0] * grid_hw[1] != n_sp:
+            raise ValueError(
+                f"Spatial token count {n_sp} (after stripping {num_prefix_tokens} prefix tokens) "
+                f"does not match grid_hw={grid_hw}."
+            )
+        return spatial, grid_hw
+
+    side = int(round(n_sp ** 0.5))
+    if side * side != n_sp:
+        raise ValueError(
+            f"Non-square spatial token count {n_sp} (num_prefix_tokens={num_prefix_tokens}); "
+            f"pass grid_hw=(H, W) explicitly or verify num_prefix_tokens."
+        )
+    return spatial, (side, side)
+
+
 class PretrainedViTGramRegAdapter(nn.Module):
-    """Zero-inference-overhead pretrained ViT (`DINOv3` / `V-JEPA 2.1`) control micro-adapter.
+    """Zero-inference-overhead pretrained ViT (`DINOv2` / `DINOv3` / `V-JEPA 2.1`) control micro-adapter.
 
     Combines:
-      1. `SpatialSoftmaxPool2d` + `LayerNorm` projector (preserving sub-patch thin-rod geometry and
-         avoiding temporal `BatchNorm1d` leakage).
+      1. Automatic prefix-token stripping (`num_prefix_tokens=1` for `DINOv2`, `5` for `DINOv3`),
+         trainable `1x1` keypoint filter, and contrast-invariant `SpatialSoftmaxPool2d` + `LayerNorm`
+         projector (preserving sub-patch thin-rod/object geometry without `BatchNorm1d` leakage).
       2. Optional training-time `visible_masked_patch_loss` (`context_weight=0.50`) + ultra-low
-         backbone LR (`encoder_lr=2e-6`) so pretrained patch backbones adapt in `<30 min` on one GPU.
+         backbone LR (`encoder_lr=2e-6`) so pretrained patch backbones adapt in minutes on one GPU.
       3. At deployment (`forward`), both the EMA teacher and token predictor are omitted for zero
          extra backbone FLOPs.
     """
@@ -396,15 +449,21 @@ class PretrainedViTGramRegAdapter(nn.Module):
         latent_dim: int,
         *,
         spatial_channels: int | None = None,
+        attended_value_dim: int = 0,
+        num_prefix_tokens: int = 0,
         grid_hw: tuple[int, int] | None = None,
         softmax_temp: float = 0.15,
         context_weight: float = 0.50,
     ) -> None:
         super().__init__()
+        if attended_value_dim < 0:
+            raise ValueError("attended_value_dim must be >= 0.")
         self.token_dim = token_dim
         self.latent_dim = latent_dim
         sp_ch = spatial_channels if spatial_channels is not None else max(16, min(token_dim, 4 * latent_dim))
         self.spatial_channels = sp_ch
+        self.attended_value_dim = int(attended_value_dim)
+        self.num_prefix_tokens = int(num_prefix_tokens)
         self.grid_hw = grid_hw
         self.context_weight = float(context_weight)
         # Trainable 1x1 token-space keypoint filter BEFORE SpatialSoftmax rotates pretrained ViT
@@ -413,12 +472,21 @@ class PretrainedViTGramRegAdapter(nn.Module):
             nn.LayerNorm(token_dim),
             nn.Linear(token_dim, sp_ch),
         )
+        self.value_filter: nn.Module | None = (
+            nn.Sequential(
+                nn.LayerNorm(token_dim),
+                nn.Linear(token_dim, self.attended_value_dim),
+            )
+            if self.attended_value_dim > 0
+            else None
+        )
         self.spatial_pool = SpatialSoftmaxPool2d(temperature=softmax_temp)
+        pre_dim = sp_ch * (3 + self.attended_value_dim)
         self.projector = nn.Sequential(
-            nn.LayerNorm(3 * sp_ch),
-            nn.Linear(3 * sp_ch, 2 * latent_dim),
+            nn.LayerNorm(pre_dim),
+            nn.Linear(pre_dim, max(2 * latent_dim, 16)),
             nn.SiLU(),
-            nn.Linear(2 * latent_dim, latent_dim),
+            nn.Linear(max(2 * latent_dim, 16), latent_dim),
         )
         self.token_predictor = nn.Sequential(
             nn.LayerNorm(token_dim),
@@ -427,13 +495,35 @@ class PretrainedViTGramRegAdapter(nn.Module):
             nn.Linear(token_dim, token_dim),
         )
 
+    def _strip_prefix(self, patch_tokens: Tensor) -> tuple[Tensor, tuple[int, int]]:
+        return extract_spatial_patch_tokens(
+            patch_tokens,
+            num_prefix_tokens=self.num_prefix_tokens,
+            grid_hw=self.grid_hw,
+        )
+
+    def encode_pre_projector_with_attention(
+        self, patch_tokens: Tensor
+    ) -> tuple[Tensor, Tensor, tuple[int, int]]:
+        """Return `(H_t, spatial_attn [B, K, H*W], grid_hw)` for sub-patch readout and heatmaps."""
+        spatial_tok, hw = self._strip_prefix(patch_tokens)
+        keypoint_maps = self.token_filter(spatial_tok)
+        pooled, attn = self.spatial_pool.forward_with_attention(keypoint_maps, grid_hw=hw)
+        if self.value_filter is not None:
+            vals = self.value_filter(spatial_tok).to(dtype=torch.float32)  # [B, N, V]
+            att_vals = torch.einsum("bkn,bnv->bkv", attn, vals).reshape(
+                spatial_tok.shape[0], self.spatial_channels * self.attended_value_dim
+            )
+            pooled = torch.cat([pooled.to(dtype=torch.float32), att_vals], dim=-1).to(dtype=pooled.dtype)
+        return pooled, attn, hw
+
     def encode_pre_projector(self, patch_tokens: Tensor) -> Tensor:
-        """Extract BN-free spatial-keypoint coordinates + activations `H_t` `[B, 3 * spatial_channels]`."""
-        keypoint_maps = self.token_filter(patch_tokens)
-        return self.spatial_pool(keypoint_maps, grid_hw=self.grid_hw)
+        """Extract BN-free spatial-keypoint coordinates + optional attended values `H_t`."""
+        h_t, _, _ = self.encode_pre_projector_with_attention(patch_tokens)
+        return h_t
 
     def forward(self, patch_tokens: Tensor) -> Tensor:
-        """Zero-overhead inference path: maps patch tokens `[B, N, D_tok]` -> control latent `Z_t`."""
+        """Zero-overhead inference path: maps ViT tokens `[B, P + N, D_tok]` -> control latent `Z_t`."""
         h_t = self.encode_pre_projector(patch_tokens)
         return self.projector(h_t)
 
@@ -445,10 +535,12 @@ class PretrainedViTGramRegAdapter(nn.Module):
         *,
         patch_weights: Tensor | None = None,
     ) -> tuple[Tensor, dict[str, float]]:
-        pred_tokens = self.token_predictor(student_tokens)
+        stu_sp, _ = self._strip_prefix(student_tokens)
+        tea_sp, _ = self._strip_prefix(teacher_tokens)
+        pred_tokens = self.token_predictor(stu_sp)
         return visible_masked_patch_loss(
             pred_tokens,
-            teacher_tokens,
+            tea_sp,
             masked_patch_bool,
             context_weight=self.context_weight,
             patch_weights=patch_weights,
@@ -471,3 +563,133 @@ class PretrainedViTGramRegAdapter(nn.Module):
         if head_params:
             groups.append({"params": head_params, "lr": float(adapter_lr), "weight_decay": float(weight_decay)})
         return groups
+
+
+class DINOv2ControlAdapter(nn.Module):
+    """Turnkey `DINOv2` (`Apache-2.0`) + `PretrainedViTGramRegAdapter` wrapper for RGB control.
+
+    Lazily loads `timm` pretrained `DINOv2` models (default `vit_small_patch14_dinov2.lvd142m`,
+    `Apache-2.0` safetensors) so core `jepa-gramreg` installs require only `torch` and `numpy`.
+    Supports freezing early Transformer blocks (`unfreeze_last_n_blocks=2`) for `<6 GB` VRAM
+    single-GPU `bfloat16` micro-adaptation at `encoder_lr = 2e-6`.
+    """
+
+    def __init__(
+        self,
+        backbone: nn.Module,
+        *,
+        token_dim: int = 384,
+        latent_dim: int = 4,
+        num_prefix_tokens: int = 1,
+        spatial_channels: int = 12,
+        attended_value_dim: int = 6,
+        softmax_temp: float = 0.15,
+        context_weight: float = 0.50,
+        velocity_scale: float = 4.0,
+    ) -> None:
+        super().__init__()
+        self.backbone = backbone
+        self.velocity_scale = float(velocity_scale)
+        self.adapter = PretrainedViTGramRegAdapter(
+            token_dim=token_dim,
+            latent_dim=latent_dim,
+            spatial_channels=spatial_channels,
+            attended_value_dim=attended_value_dim,
+            num_prefix_tokens=num_prefix_tokens,
+            softmax_temp=softmax_temp,
+            context_weight=context_weight,
+        )
+        self.register_buffer(
+            "img_mean",
+            torch.tensor([0.485, 0.456, 0.406], dtype=torch.float32).view(1, 3, 1, 1),
+            persistent=False,
+        )
+        self.register_buffer(
+            "img_std",
+            torch.tensor([0.229, 0.224, 0.225], dtype=torch.float32).view(1, 3, 1, 1),
+            persistent=False,
+        )
+
+    @classmethod
+    def from_pretrained(
+        cls,
+        model_name: str = "vit_small_patch14_dinov2.lvd142m",
+        *,
+        upstream_license: str = "Apache-2.0",
+        accept_upstream_license: bool = False,
+        pretrained: bool = True,
+        unfreeze_last_n_blocks: int = 2,
+        latent_dim: int = 4,
+        spatial_channels: int = 12,
+        attended_value_dim: int = 6,
+        softmax_temp: float = 0.15,
+        context_weight: float = 0.50,
+        velocity_scale: float = 4.0,
+    ) -> "DINOv2ControlAdapter":
+        require_upstream_license_opt_in(
+            model_name,
+            upstream_license,
+            accept_upstream_license=accept_upstream_license,
+        )
+        os.environ.setdefault("HF_HUB_DISABLE_XET", "1")
+        os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
+        import timm
+
+        backbone = timm.create_model(model_name, pretrained=pretrained, dynamic_img_size=True)
+        for p in backbone.parameters():
+            p.requires_grad_(False)
+        if unfreeze_last_n_blocks > 0 and hasattr(backbone, "blocks"):
+            for blk in list(backbone.blocks)[-unfreeze_last_n_blocks:]:
+                for p in blk.parameters():
+                    p.requires_grad_(True)
+            if hasattr(backbone, "norm"):
+                for p in backbone.norm.parameters():
+                    p.requires_grad_(True)
+
+        t_dim = int(getattr(backbone, "embed_dim", 384))
+        n_pref = int(getattr(backbone, "num_prefix_tokens", 1))
+        return cls(
+            backbone,
+            token_dim=t_dim,
+            latent_dim=latent_dim,
+            num_prefix_tokens=n_pref,
+            spatial_channels=spatial_channels,
+            attended_value_dim=attended_value_dim,
+            softmax_temp=softmax_temp,
+            context_weight=context_weight,
+            velocity_scale=velocity_scale,
+        )
+
+    def normalize_rgb(self, img_01: Tensor) -> Tensor:
+        """Normalize `[B, 3, H, W]` RGB floats in `[0, 1]` with ImageNet statistics."""
+        mu = self.img_mean.to(device=img_01.device, dtype=img_01.dtype)
+        sd = self.img_std.to(device=img_01.device, dtype=img_01.dtype)
+        return (img_01 - mu) / sd
+
+    def extract_tokens(self, img_01: Tensor) -> Tensor:
+        x = self.normalize_rgb(img_01)
+        if hasattr(self.backbone, "forward_features"):
+            return self.backbone.forward_features(x)
+        return self.backbone(x)
+
+    def encode_single(self, img_01: Tensor) -> tuple[Tensor, Tensor, Tensor]:
+        """Return `(z_pos [B, latent_dim], h_pre [B, 3*sp_ch], raw_tokens [B, P+N, D_tok])`."""
+        toks = self.extract_tokens(img_01)
+        h_pre = self.adapter.encode_pre_projector(toks)
+        z_pos = self.adapter.projector(h_pre)
+        return z_pos, h_pre, toks
+
+    def encode_pair(self, img_prev_01: Tensor, img_curr_01: Tensor) -> tuple[Tensor, Tensor, Tensor]:
+        """Return kinematic pair latent `([z_curr, vel_scale*(z_curr - z_prev)], h_curr, curr_tokens)`."""
+        z_prev, _, _ = self.encode_single(img_prev_01)
+        z_curr, h_curr, toks_curr = self.encode_single(img_curr_01)
+        z_pair = torch.cat([z_curr, (z_curr - z_prev) * self.velocity_scale], dim=-1)
+        return z_pair, h_curr, toks_curr
+
+    def forward(self, img_01: Tensor) -> Tensor:
+        """Single-frame inference (`[B, 3, H, W]` -> `[B, latent_dim]`) or frame-pair `[B, 6, H, W]`."""
+        if img_01.shape[1] == 6:
+            z_pair, _, _ = self.encode_pair(img_01[:, :3], img_01[:, 3:])
+            return z_pair
+        z_pos, _, _ = self.encode_single(img_01)
+        return z_pos
