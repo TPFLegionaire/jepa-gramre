@@ -185,6 +185,20 @@
       "v09_lerobot_pure_ctrl": -0.03,
       "v10_lerobot_kalman_minimal": 0.258
     },
+    "v09_per_seed_subspace_resting_block_r2": [
+      -0.04,
+      -0.019,
+      -0.007,
+      -0.045,
+      -0.039
+    ],
+    "v10_per_seed_subspace_resting_block_r2": [
+      0.307,
+      -0.012,
+      0.35,
+      -0.041,
+      0.687
+    ],
     "mean_paired_background_nuisance_pct": {
       "lewm_avgpool_sigreg": 99.4,
       "spotlight_sigreg_idm": 42.8,

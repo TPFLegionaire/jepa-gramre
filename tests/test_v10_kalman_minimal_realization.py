@@ -202,7 +202,7 @@ def test_kalman_minimal_gramreg_full_complement_when_mh_strictly_less_than_d() -
     z0 = (torch.cat([arm0, peg0, sock0, bg0], dim=-1) @ qf).requires_grad_(True)
     z1 = torch.cat([arm1, peg1, sock1, bg1], dim=-1) @ qf
 
-    kr = KalmanMinimalGramReg(horizon=3, nullspace_weight=0.80, obs_mp_safety=1.30)
+    kr = KalmanMinimalGramReg(horizon=3, nullspace_weight=0.80, obs_mp_safety=1.30, force_cpu_eigh=True)
     loss, diag = kr(z0, act, z1, obs_targets=obs_aux, return_diagnostics=True)
     loss.backward()
     assert z0.grad is not None and torch.isfinite(z0.grad).all()
@@ -210,4 +210,93 @@ def test_kalman_minimal_gramreg_full_complement_when_mh_strictly_less_than_d() -
     assert diag.observable_object_rank == 4
     assert diag.minimal_task_rank == 6
     assert diag.quenched_null_rank == 14
+
+
+def test_lerobot_v101_ctrl_vs_task_basis_ddp_and_v09_checkpoint_compat() -> None:
+    """Covers reviewer audit findings:
+    1. `refresh_task_basis` matches `KalmanMinimalGramReg` Lyapunov dead-zone whitening (`d_ctrl = 2 < d_task = 4`),
+       persists both `ctrl_basis` and `task_basis`, and supports both `horizon=1` (`ctrl_basis`) and `horizon=2` (`task_basis`) CEM.
+    2. `use_kalman_minimum_realization=False` leaves zero unused `requires_grad=True` parameters (DDP-safe).
+    3. Uninitialized `subspace_flow.anchor` (`subspace_dim=None`) does not truncate latents in `plan_action_cem`.
+    4. `v0.9.0`-style `state_dict` (missing `ctrl_basis_full`, `task_basis_full`, `obs_action_head.*`) loads cleanly.
+    """
+    torch.manual_seed(404)
+    enc_pure = nn.Sequential(nn.Flatten(), nn.Linear(3 * 8 * 8, 10))
+    wm_pure = LeRobotGramRegWorldModel(
+        lambda x: (enc_pure(x), enc_pure(x)),
+        latent_dim=10,
+        action_dim=2,
+        subspace_dim=None,
+        hidden_dim=32,
+        enable_subspace_flow=True,
+        use_kalman_minimum_realization=False,
+    )
+    wm_pure.encoder_module = enc_pure
+    assert wm_pure.obs_action_head is None
+
+    # Before any forward pass, uninitialized subspace_flow.anchor must NOT truncate latents:
+    im_pair = torch.rand(2, 3, 8, 8)
+    act_pre = wm_pure.plan_action_cem(im_pair[:1], im_pair[1:], horizon=1, num_samples=16)
+    assert act_pre.shape == (1, 2) and torch.isfinite(act_pre).all()
+
+    # Every trainable parameter receives a non-None gradient in a standard forward/backward step (DDP-safe):
+    imgs0 = torch.rand(32, 3, 8, 8)
+    imgs1 = torch.clamp(imgs0 + 0.1 * torch.randn(32, 3, 8, 8), 0.0, 1.0)
+    acts = torch.randn(32, 2) * 40.0 + 250.0
+    out_p = wm_pure.forward_transitions(imgs0, acts, imgs1)
+    out_p.loss.backward()
+    for name, p in wm_pure.named_parameters():
+        if p.requires_grad:
+            assert p.grad is not None, f"Unused trainable parameter under DDP: {name}"
+
+    # Distinct ctrl_basis (rank=2) vs task_basis (rank=4) on pre-contact passive object transitions:
+    wm_k = LeRobotGramRegWorldModel(
+        lambda x: (enc_pure(x), enc_pure(x)),
+        latent_dim=10,
+        action_dim=2,
+        subspace_dim=None,
+        hidden_dim=32,
+        enable_subspace_flow=False,
+        use_kalman_minimum_realization=True,
+    )
+    n_s = 256
+    s_arm = torch.randn(n_s, 2) * 0.8
+    q_peg = torch.randn(n_s, 2) * 0.8
+    q_bg = torch.randn(n_s, 6) * 0.03  # Semi-quenched null channels: tests Lyapunov dead-zone parity!
+    u_act = 0.9 * (q_peg - s_arm) + 0.35 * torch.randn(n_s, 2)
+    z0_s = torch.cat([s_arm, q_peg, q_bg], dim=-1)
+    z1_s = torch.cat(
+        [
+            0.75 * s_arm + 0.55 * u_act + 0.04 * torch.randn(n_s, 2),
+            0.94 * q_peg + 0.12 * torch.randn(n_s, 2),
+            0.30 * q_bg + 0.01 * torch.randn(n_s, 6),
+        ],
+        dim=-1,
+    )
+    d_task = wm_k.refresh_task_basis(z0_s, u_act, z1_s)
+    assert d_task == 4
+    assert wm_k.ctrl_basis.shape == (10, 2)
+    assert wm_k.task_basis.shape == (10, 4)
+
+    a_h1 = wm_k.plan_action_cem(im_pair[:1], im_pair[1:], horizon=1, num_samples=16)
+    a_h2 = wm_k.plan_action_cem(im_pair[:1], im_pair[1:], horizon=2, num_samples=16)
+    assert a_h1.shape == (1, 2) and a_h2.shape == (1, 2)
+
+    # Simulate loading a v0.9.0 state_dict lacking v1.0+ basis buffers and obs_action_head:
+    v09_sd = {
+        k: v
+        for k, v in wm_k.state_dict().items()
+        if not k.startswith(("ctrl_basis", "active_ctrl", "task_basis", "active_task", "obs_action_head"))
+    }
+    wm_loaded = LeRobotGramRegWorldModel(
+        lambda x: (enc_pure(x), enc_pure(x)),
+        latent_dim=10,
+        action_dim=2,
+        subspace_dim=None,
+        hidden_dim=32,
+        enable_subspace_flow=False,
+        use_kalman_minimum_realization=True,
+    )
+    wm_loaded.load_state_dict(v09_sd, strict=True)
+
 

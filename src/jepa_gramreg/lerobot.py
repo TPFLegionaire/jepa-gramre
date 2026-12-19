@@ -300,9 +300,13 @@ class LeRobotGramRegWorldModel(nn.Module):
             nn.SiLU(),
             nn.Linear(hidden_dim, self.action_dim),
         )
-        # Linear causal action-observability head `E[a_t | z_t]`: encourages linear encoding of pre-contact
-        # passive manipulands (`B_z = 0` pre-grasp) without nonlinear memorization of static background clutter.
-        self.obs_action_head = nn.Linear(self.latent_dim, self.action_dim)
+        # Linear causal action-observability head `E[a_t | z_t]`: registered only when Kalman duality and
+        # `obs_coeff > 0` are active so DDP (`find_unused_parameters=False`) never sees unused parameters.
+        self.obs_action_head: nn.Linear | None = (
+            nn.Linear(self.latent_dim, self.action_dim)
+            if (self.use_kalman_minimum_realization and self.obs_coeff > 0.0)
+            else None
+        )
         self.gramreg: KalmanMinimalGramReg | SupplyCoupledBalancedGramReg = (
             KalmanMinimalGramReg(
                 horizon=horizon,
@@ -398,6 +402,35 @@ class LeRobotGramRegWorldModel(nn.Module):
         assert self._encoder_fn is not None
         return self._encoder_fn(x)
 
+    def _load_from_state_dict(
+        self,
+        state_dict: dict[str, Any],
+        prefix: str,
+        local_metadata: dict[str, Any],
+        strict: bool,
+        missing_keys: list[str],
+        unexpected_keys: list[str],
+        error_msgs: list[str],
+    ) -> None:
+        """Backfill `v1.0+` basis buffers and optional `obs_action_head` when loading `v0.9.0` checkpoints."""
+        defaults: dict[str, Tensor] = {
+            "ctrl_basis_full": self.ctrl_basis_full,
+            "active_ctrl_dim": self.active_ctrl_dim,
+            "task_basis_full": self.task_basis_full,
+            "active_task_dim": self.active_task_dim,
+            "task_basis_initialized": self.task_basis_initialized,
+        }
+        if self.obs_action_head is not None:
+            defaults["obs_action_head.weight"] = self.obs_action_head.weight.detach()
+            defaults["obs_action_head.bias"] = self.obs_action_head.bias.detach()
+        for k_rel, val in defaults.items():
+            full_k = prefix + k_rel
+            if full_k not in state_dict:
+                state_dict[full_k] = val.clone()
+        super()._load_from_state_dict(
+            state_dict, prefix, local_metadata, strict, missing_keys, unexpected_keys, error_msgs
+        )
+
     @property
     def ctrl_basis(self) -> Tensor:
         """Directly motor-actuated orthonormal subspace `U_ctrl [D, d_ctrl]`."""
@@ -406,13 +439,13 @@ class LeRobotGramRegWorldModel(nn.Module):
 
     @property
     def task_basis(self) -> Tensor:
-        """Active orthonormal task subspace `U_task [D, d_task]` (`U_ctrl U U_obs` in `v1.0.0`)."""
+        """Active orthonormal task subspace `U_task [D, d_task]` (`U_ctrl U U_obs` in `v1.0.0+`)."""
         d_cur = int(self.active_task_dim.item())
         return self.task_basis_full[:, :d_cur]
 
     @torch.no_grad()
     def refresh_task_basis(self, z_t: Tensor, action_norm: Tensor, z_next: Tensor) -> int:
-        """Estimate and Procrustes-update `U_ctrl` and `U_task` (`span(U_ctrl U U_obs)` when Kalman enabled)."""
+        """Estimate and Procrustes-update `U_ctrl` and `U_task` using Lyapunov dead-zone whitening."""
         if z_t.shape[0] < max(16, self.action_dim + 4):
             return int(self.active_task_dim.item())
         if self.use_kalman_minimum_realization:
@@ -422,11 +455,20 @@ class LeRobotGramRegWorldModel(nn.Module):
                 z_next,
                 horizon=self.horizon,
                 obs_mp_safety=self.obs_mp_safety,
+                obs_var_floor=0.14,
+                obs_quench_deadzone=True,
+                ctrl_quenched_var_floor=0.05,
             )
             d_ctrl_new = int(k_diag.controllable_rank)
             d_new = int(k_diag.minimal_task_rank)
         else:
-            u_new, c_diag = infer_controllable_subspace(z_t, action_norm, z_next, horizon=self.horizon)
+            u_new, c_diag = infer_controllable_subspace(
+                z_t,
+                action_norm,
+                z_next,
+                horizon=self.horizon,
+                quenched_var_floor=0.05,
+            )
             u_ctrl_new = u_new
             d_ctrl_new = int(c_diag.inferred_rank)
             d_new = d_ctrl_new
@@ -481,7 +523,7 @@ class LeRobotGramRegWorldModel(nn.Module):
         loss_idm = F.mse_loss(a_idm_pred, a_norm)
         loss_obs = (
             F.mse_loss(self.obs_action_head(z_t), a_norm)
-            if (self.use_kalman_minimum_realization and self.obs_coeff > 0.0)
+            if (self.obs_action_head is not None and self.use_kalman_minimum_realization and self.obs_coeff > 0.0)
             else torch.zeros((), device=z_t.device, dtype=torch.float32)
         )
 
@@ -507,6 +549,8 @@ class LeRobotGramRegWorldModel(nn.Module):
 
         if update_subspace and bsz >= max(24, self.action_dim + 6):
             task_rank_g = self.refresh_task_basis(z_t.detach(), a_norm.detach(), z_next.detach())
+            ctrl_rank_g = int(self.active_ctrl_dim.item())
+            obs_rank_g = max(0, task_rank_g - ctrl_rank_g)
 
         if self.subspace_flow is not None:
             loss_flow, flow_diag = self.subspace_flow.flow_matching_loss(
@@ -577,6 +621,9 @@ class LeRobotGramRegWorldModel(nn.Module):
         if bool(self.task_basis_initialized.item()):
             ub_c = self.ctrl_basis.to(device=z_curr.device)
             delta = (delta @ ub_c) @ ub_c.T
+        elif self.subspace_flow is not None and bool(self.subspace_flow.anchor.initialized.item()):
+            ub_c = self.subspace_flow.anchor.u_basis.to(device=z_curr.device)
+            delta = (delta @ ub_c) @ ub_c.T
         a_norm = self.idm_head(torch.cat([z_curr, delta], dim=-1))
         return self.action_normalizer.denormalize(a_norm)
 
@@ -601,7 +648,7 @@ class LeRobotGramRegWorldModel(nn.Module):
             ub_cost: Tensor | None = (
                 ub_c if horizon <= 1 else self.task_basis.to(device=z_curr.device)
             )
-        elif self.subspace_flow is not None:
+        elif self.subspace_flow is not None and bool(self.subspace_flow.anchor.initialized.item()):
             ub_c = self.subspace_flow.anchor.u_basis.to(device=z_curr.device)
             ub_cost = ub_c
         else:

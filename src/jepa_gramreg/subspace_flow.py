@@ -48,6 +48,7 @@ class KalmanSubspaceDiagnostics:
     ctrl_mp_threshold: float
     obs_mp_threshold: float
     obs_canonical_r2_desc: tuple[float, ...]
+    ctrl_snr_eigenvalues_desc: tuple[float, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -315,6 +316,7 @@ def infer_kalman_task_subspace(
             ctrl_mp_threshold=ctrl_diag.mp_threshold,
             obs_mp_threshold=1.0,
             obs_canonical_r2_desc=(),
+            ctrl_snr_eigenvalues_desc=ctrl_diag.snr_eigenvalues_desc,
         )
         return u_ctrl.to(dtype=orig_dt), u_ctrl.to(dtype=orig_dt), empty_obs, k_diag
 
@@ -373,6 +375,7 @@ def infer_kalman_task_subspace(
                 ctrl_mp_threshold=ctrl_diag.mp_threshold,
                 obs_mp_threshold=1.0,
                 obs_canonical_r2_desc=tuple(0.0 for _ in range(d_rem)),
+                ctrl_snr_eigenvalues_desc=ctrl_diag.snr_eigenvalues_desc,
             )
             return u_ctrl.to(dtype=orig_dt), u_ctrl.to(dtype=orig_dt), empty_obs, k_diag
 
@@ -414,6 +417,7 @@ def infer_kalman_task_subspace(
                 ctrl_mp_threshold=ctrl_diag.mp_threshold,
                 obs_mp_threshold=float(mp_obs_thresh),
                 obs_canonical_r2_desc=tuple(float(v) for v in r2_desc.tolist()),
+                ctrl_snr_eigenvalues_desc=ctrl_diag.snr_eigenvalues_desc,
             )
             return u_ctrl.to(dtype=orig_dt), u_ctrl.to(dtype=orig_dt), empty_obs, k_diag
 
@@ -432,6 +436,7 @@ def infer_kalman_task_subspace(
             ctrl_mp_threshold=ctrl_diag.mp_threshold,
             obs_mp_threshold=float(mp_obs_thresh),
             obs_canonical_r2_desc=tuple(float(v) for v in r2_desc.tolist()),
+            ctrl_snr_eigenvalues_desc=ctrl_diag.snr_eigenvalues_desc,
         )
     return (
         u_task_64.to(dtype=orig_dt),

@@ -580,6 +580,7 @@ def evaluate_closedloop_lerobot_pusht(
         "per_seed_closedloop_goal_iou_pct": {m: [round(v, 1) for v in iou_by_m[m]] for m in methods},
         "mean_final_block_center_error_px": {m: round(float(np.mean(dist_by_m[m])), 2) for m in methods},
         "mean_subspace_resting_block_r2": {m: round(float(np.mean(block_r2_by_m[m])), 3) for m in methods},
+        "per_seed_subspace_resting_block_r2": {m: [round(v, 3) for v in block_r2_by_m[m]] for m in methods},
         "mean_paired_background_nuisance_pct": {m: round(float(np.mean(nuis_by_m[m])), 1) for m in methods},
     }
 

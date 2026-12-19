@@ -418,20 +418,19 @@ def kalman_minimal_gramreg_loss(
         s_trace = torch.clamp(torch.trace(cov_shrunk).detach(), min=1.0, max=float(dim) * 4.0)
 
         with torch.no_grad():
-            from jepa_gramreg.subspace_flow import infer_controllable_subspace, infer_kalman_task_subspace
+            from jepa_gramreg.subspace_flow import infer_kalman_task_subspace
 
-            z0d = z0_64.detach()
-            z1d = z1_64.detach()
-            u0d = u0_64.detach()
+            eig_dev = torch.device("cpu") if force_cpu_eigh else z0_64.device
+            z0d = z0_64.detach().to(device=eig_dev)
+            z1d = z1_64.detach().to(device=eig_dev)
+            u0d = u0_64.detach().to(device=eig_dev)
+            otd = obs_targets.detach().to(device=eig_dev) if obs_targets is not None else None
 
-            _, ctrl_diag = infer_controllable_subspace(
-                z0d, u0d, z1d, horizon=horizon, ridge=ridge, quenched_var_floor=0.05
-            )
-            u_task_64, u_ctrl_64, u_obs_64, k_diag = infer_kalman_task_subspace(
+            _, u_ctrl_eig, u_obs_eig, k_diag = infer_kalman_task_subspace(
                 z0d,
                 u0d,
                 z1d,
-                obs_targets=obs_targets,
+                obs_targets=otd,
                 horizon=horizon,
                 ridge=ridge,
                 obs_mp_safety=obs_mp_safety,
@@ -439,22 +438,34 @@ def kalman_minimal_gramreg_loss(
                 obs_quench_deadzone=True,
                 ctrl_quenched_var_floor=0.05,
             )
+            u_ctrl_64 = u_ctrl_eig.to(device=z0_64.device, dtype=torch.float64)
+            u_obs_64 = u_obs_eig.to(device=z0_64.device, dtype=torch.float64)
             ctrl_count = int(k_diag.controllable_rank)
             obs_count = int(k_diag.observable_rank)
-            task_count = int(k_diag.minimal_task_rank)
             max_obs_r2 = float(k_diag.obs_canonical_r2_desc[0]) if k_diag.obs_canonical_r2_desc else 0.0
             mp_obs_thresh = float(k_diag.obs_mp_threshold)
+
+            if ctrl_count > 0 and k_diag.ctrl_snr_eigenvalues_desc:
+                snr_raw = torch.tensor(
+                    k_diag.ctrl_snr_eigenvalues_desc[:ctrl_count],
+                    device=z0_64.device,
+                    dtype=torch.float64,
+                )
+                rel_keep = snr_raw >= float(ctrl_threshold_rel) * torch.clamp(snr_raw[0], min=1.0e-8)
+                if not bool(rel_keep.all().item()):
+                    u_ctrl_64 = u_ctrl_64[:, rel_keep]
+                    snr_raw = snr_raw[rel_keep]
+                    ctrl_count = int(u_ctrl_64.shape[1])
+            else:
+                snr_raw = torch.ones((max(1, ctrl_count),), device=z0_64.device, dtype=torch.float64)
+
+            task_count = ctrl_count + obs_count
 
             if ctrl_count == 0:
                 sigma_target = torch.eye(dim, device=z0_64.device, dtype=torch.float64) * (s_trace / float(dim))
                 u_task_active: Tensor | None = None
             else:
-                snr_top = torch.tensor(
-                    ctrl_diag.snr_eigenvalues_desc[:ctrl_count],
-                    device=z0_64.device,
-                    dtype=torch.float64,
-                )
-                pos_ctrl = torch.clamp(snr_top, min=1.0e-8)
+                pos_ctrl = torch.clamp(snr_raw, min=1.0e-8)
                 l_ref = torch.clamp(torch.median(pos_ctrl), min=1.0e-8)
                 raw_w_ctrl = 1.0 + float(temper_alpha) * torch.log1p(pos_ctrl / l_ref)
 

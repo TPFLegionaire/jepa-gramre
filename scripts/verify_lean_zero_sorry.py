@@ -72,7 +72,7 @@ def resolve_toolchain_arg(lean_dir: Path, lake_bin: str) -> list[str]:
 def audit_torch_load_safety(repo_root: Path) -> list[str]:
     """Ensure no Python module calls `torch.load(...)` without `weights_only=True`."""
     unsafe_hits: list[str] = []
-    for sub in ("src", "benchmarks", "scripts", "tests"):
+    for sub in ("src", "app", "benchmarks", "scripts", "tests"):
         folder = repo_root / sub
         if not folder.exists():
             continue

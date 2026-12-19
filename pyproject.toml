@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "jepa-gramreg"
-version = "1.0.0"
+version = "1.0.1"
 description = "Kalman minimal-realization (Controllability + Observability Gramian) spectral regularization, subspace flow, Noisy-TV curiosity, LeRobot world models, and drift triggers for JEPA world models."
 readme = "README.md"
 license = { text = "MIT" }
