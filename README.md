@@ -1,11 +1,11 @@
 # jepa-gramreg
 
-Controllability-Gramian spectral regularization, BatchNorm-free supply-demand coupling, multi-chart manifold atlases, pretrained ViT micro-adapters, and diagnostic drift triggers for Joint-Embedding Predictive Architecture (JEPA) world models.
+Controllability-Gramian spectral regularization, BatchNorm-free supply-demand coupling, multi-chart manifold atlases, Procrustes-anchored subspace conditional flow matching, pretrained ViT micro-adapters, and diagnostic drift triggers for Joint-Embedding Predictive Architecture (JEPA) world models.
 
 [![Zenodo DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25316851.svg)](https://doi.org/10.5281/zenodo.25316851)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Lean 4.36.0](https://img.shields.io/badge/Lean-4.36.0%20(8%20theorems%2C%200%20sorry%2C%200%20custom%20axioms)-blue.svg)](lean/)
-[![Version](https://img.shields.io/badge/Release-v0.5.0-16a34a.svg)](pyproject.toml)
+[![Lean 4.36.0](https://img.shields.io/badge/Lean-4.36.0%20(9%20theorems%2C%200%20sorry%2C%200%20custom%20axioms)-blue.svg)](lean/)
+[![Version](https://img.shields.io/badge/Release-v0.6.0-16a34a.svg)](pyproject.toml)
 
 <p align="center">
   <img src="docs/assets/card1_pixel_rollout_comparison.gif" alt="Closed-loop 64x64 RGB CartPole stabilization under moving visual distractors: Balanced-GramReg keeps the pole upright while isotropic LeJEPA SIGReg drops it" width="840" />
@@ -20,7 +20,7 @@ Controllability-Gramian spectral regularization, BatchNorm-free supply-demand co
 
 Self-supervised world models predict future states in an abstract embedding space rather than reconstructing every camera pixel. To stop the encoder from collapsing every input to the same constant vector, standard libraries add an isotropic variance and covariance penalty (`VICReg` or `SIGReg`) that forces every embedding axis to have equal unit variance ($\Sigma_z \to I_D$).
 
-Equal variance works well for static image classification, but breaks continuous physical control across five distinct failure walls, which `jepa-gramreg` resolves across five modular releases:
+Equal variance works well for static image classification, but breaks continuous physical control across six distinct failure walls, which `jepa-gramreg` resolves across six modular releases:
 
 1. **Unstable balance under visual clutter (`v0.1.0` `BalancedGramReg`):** An unstable tilt grows exponentially over $H$ prediction steps, so forcing unit variance forces the encoder to shrink small initial tilt angles exponentially by $|\lambda_{\max}|^{-H}$ while giving background clutter equal variance. `BalancedGramReg` shapes latent covariance toward a floor-anchored, log-tempered **Controllability Gramian** $\Sigma_{\text{Gram}} = U_{\text{ctrl}} \operatorname{diag}(w) U_{\text{ctrl}}^\top$ and quenches uncontrollable distractor nullspaces ($\ker W_H$).
 2. **Dead-end detours and mid-episode disturbances (`v0.2.0` `WaypointAdapter` + `BlockSumRoundTripDriftTrigger`):** Fast `<0.5 ms` action operators get trapped inside U-shaped dead-end walls, while querying a global reachability graph at every step is computationally expensive (e.g., `16 s/move` for 320-rollout CEM on local GPUs). `WaypointAdapter` tracks episode-start topological waypoints at `<0.2 ms` per step and uses identifiable $k$-step action block-sums to re-query the global graph only when an external shove or dynamic obstacle deflects the agent (`90.8%` RGB goal reach at **`5.0x` fewer global planner calls**), with `v0.4.0` component-level diagnosis separating **encoder OOD visual shifts** from **predictor physical force shifts**.
@@ -30,6 +30,11 @@ Equal variance works well for static image classification, but breaks continuous
    - **BatchNorm-free controllable supply coupling (`5/5` seeds at `100.0%`):** Coupling pre-projector log-determinant capacity $k(H) = \frac{1}{D \log(1+\alpha)}\log\det(I + \alpha \Sigma_{\text{LW}}(H))$ and Hadamard off-diagonal decorrelation strictly to controllable Gramian demand eliminates `v0.3.0`'s `2/5` pre-projector seed collapse—lifting `180-degree` RGB Swing-Up from `66.2%` (`[96.9%, 26.6%, 7.8%, 100%, 100%]`) to **`100.0%` across all `5/5` seeds (`[100%, 100%, 100%, 100%, 100%]`)** without `BatchNorm1d` temporal leakage or cached-`D(0)` batch-size drift.
    - **Zero-inference-overhead `16×16` Patch-ViT micro-adapter:** Replaces spatial `1×1 AvgPool` (capped at `R² = 0.528`, `9.1%` control by the Data Processing Inequality) with a `1×1` token keypoint filter + contrast-invariant `SpatialSoftmaxPool2d` + visible-patch anchoring (`context_weight = 0.50`, `encoder_lr = 2e-6` in `bfloat16`, teacher and token-predictor discarded at test time), reaching **`R² = 0.996`**, **`100.0%` nominal control**, and **`99.4%` OOD shifted-lighting control**.
 5. **Pretrained Meta `DINOv2-S/14` (`Apache-2.0`) on 3D MuJoCo `dm_control` and rigid-body `PushT` (`v0.5.0` `DINOv2ControlAdapter` + spotlight-attended sub-patch value readout):** On real `14×14`-pixel `DINOv2` tokens where `>90%` of camera pixels are moving video distractors and goal images come from unseen background scenes ($A_{\text{goal}} \neq A_{\text{ep}}$), spatial `1×1 AvgPool` blurs thin joints and T-blocks (`Finger XY R² = -0.050`, `PushT Pose R² = -0.023`), while coordinate-only `SpatialSoftmax` loses sub-patch orientation inside `14×14` tiles. `DINOv2ControlAdapter` pairs contrast-invariant keypoint coordinates `(exp_x, exp_y)` with spotlight-attended sub-patch `DINOv2` value vectors and `SupplyCoupledBalancedGramReg`, cutting uncontrollable nuisance variance on 3D MuJoCo `cartpole-balance` from `93.6%` (`SIGReg`) and `80.4%` (`A²-JEPA`) down to **`20.9%`** (`719.4 / 1000` return vs `261.4` `SIGReg`), lifting shifted-background 3D MuJoCo `reacher-easy` goal reach **`5.0x` over `SIGReg`** (`25.0%` vs `5.0%`, `XY R² = 0.483`), and lifting rigid-body `PushT` pose decoding from `R² = -0.023` (`SIGReg`) and `-0.007` (`A²-JEPA`) to **`R² = 0.613`** (`34.1%` vs `23.5%–25.6%` polygon IoU).
+6. **Multimodal symmetric contact bifurcations without ambient-distractor diffusion (`v0.6.0` `GramianSubspaceFlowPredictor` + `ProcrustesSubspaceAnchor`, closing `C04`):** Whenever symmetric contact or dual-docking splits outcomes into `{z_0 + \Delta, z_0 - \Delta}` (such as head-on T-block pushing or symmetric obstacle deflection), deterministic L2 JEPA predictors (`I-JEPA`, `V-JEPA`, `VL-JEPA`) uniquely output the unbranched midpoint $z_0$ (**Theorem 9**) and drive straight into the dead-zone, while full-ambient latent diffusion wastes generative capacity modeling $K_{\text{null}}$ unpredictable background channels. `GramianSubspaceFlowPredictor` anchors the `d`-dimensional controllable basis $U_{\text{ctrl}}$ continuously across SGD steps via orthogonal Procrustes alignment ($R^* = P Q^\top \in O(d)$) and runs `12`-step Heun Rectified Flow Matching strictly inside $U_{\text{ctrl}}$ (`0.00000` generative spread injected into $\ker W_H$), lifting safe bifurcation-corridor reach **`8.0x` over deterministic L2** (`44.8%` vs `5.6%`, cutting collision crashes `5.0x` from `88.0%` to `17.6%`) and lifting `DINOv2-S/14` symmetric Dual-Dock `PushT` coverage **`2.91x` over `v0.5.0` deterministic L2** (`45.1%` vs `15.5%` IoU, cutting bimodal Chamfer error `2.77x` from `0.736` to `0.266`).
+
+<p align="center">
+  <img src="docs/assets/card10_v06_subspace_flow.png" alt="v0.6.0 5-seed RTX 3090 benchmarks: (A) 16D symmetric bifurcation corridor safe reach vs crash rate, (B) pretrained DINOv2-S/14 symmetric Dual-Dock PushT IoU and bimodal Chamfer error, and (C) all 5 seeds winning over v0.5.0 deterministic L2" width="900" />
+</p>
 
 <p align="center">
   <img src="docs/assets/card8_v05_community_benchmarks.png" alt="v0.5.0 5-seed RTX 3090 community benchmarks on real pretrained Meta DINOv2-S/14 across video-distracted 3D MuJoCo CartPole-Balance, Reacher-Easy, and rigid-body PushT" width="900" />
@@ -95,9 +100,19 @@ When you move from small `4×4`-pixel synthetic tiles to Meta's real pretrained 
   <img src="docs/assets/card9_pusht_dinov2_comparison.gif" alt="2D pymunk rigid-body PushT with moving video table and autonomous bouncing distractor pucks on pretrained DINOv2-S/14: AvgPool + SIGReg vs jepa-gramreg v0.5" width="620" />
 </p>
 
+### 6. Committing left or right instead of crashing straight down the middle (`GramianSubspaceFlowPredictor`, `v0.6.0`)
+
+Suppose a robot approaches a fork in the road or needs to park a T-shaped block into *either* a Left green dock or a Right green dock while a red hazard divider sits directly in the center. Standard deterministic JEPA predictors minimize average squared distance (`L2` loss). When Left (`-1`) and Right (`+1`) are equally valid, the single guess that minimizes squared distance to both is **`0` right in the middle**—so a deterministic JEPA world model averages *"turn left"* and *"turn right"* into *"drive straight into the divider"* (`88.0%` crash rate in our 16D corridor, `15.5%` dead-zone overlap on Dual-Dock `PushT`).
+
+Why not simply run a standard generative diffusion model over the entire embedding vector? Because in a cluttered video scene, `85%–90%` of the embedding dimensions in standard world models carry unpredictable background television static, so full-latent diffusion wastes its capacity hallucinating background noise (`19.1%` IoU). `GramianSubspaceFlowPredictor` locks onto **only** the `2` to `5` motor-controllable coordinates ($U_{\text{ctrl}}$), prevents coordinate sign-flips during training with an orthogonal Procrustes compass (`ProcrustesSubspaceAnchor`), and runs a lightweight `12`-step flow ODE inside $U_{\text{ctrl}}$ (`0.00000` noise added to the background axes), committing cleanly to either the Left dock or the Right dock (`45.1%` mean IoU across 5 seeds, up to `54.3%`).
+
+<p align="center">
+  <img src="docs/assets/card10_pusht_bifurcation_flow.gif" alt="Symmetric Dual-Dock rigid-body PushT on pretrained DINOv2-S/14: v0.5 Deterministic L2 averages Left and Right docks into the central red dead-zone while v0.6 GramianSubspaceFlow commits cleanly to a dock" width="620" />
+</p>
+
 ## Formal vs. empirical scope
 
-To keep machine-checked algebra separate from non-convex deep-learning experiments, the table below lists what the Lean 4.36.0 kernel proves (`8` theorems, `0 sorry`, `0 native_decide`, `0` custom axioms, `-DwarningAsError=true`; full index in [`lean/declarations.tsv`](lean/declarations.tsv)) versus what PyTorch benchmarks measure.
+To keep machine-checked algebra separate from non-convex deep-learning experiments, the table below lists what the Lean 4.36.0 kernel proves (`9` theorems, `0 sorry`, `0 native_decide`, `0` custom axioms, `-DwarningAsError=true`; full index in [`lean/declarations.tsv`](lean/declarations.tsv)) versus what PyTorch benchmarks measure.
 
 | Claim or property | Verification method | Exact assumptions and scope | Source files |
 | :--- | :--- | :--- | :--- |
@@ -109,11 +124,28 @@ To keep machine-checked algebra separate from non-convex deep-learning experimen
 | **Theorem 6 (`v0.3`):** Around any closed periodic cycle $h_N = h_0$ (discrete $S^1$), global tangent increments sum identically to zero, whereas a two-chart atlas at any separated posture $h_m \neq h_0$ preserves strictly positive squared sensitivity on both charts. | **Lean 4.36.0 kernel** (`0 sorry`, core `Int`) | Periodic discrete embedding $h: \mathbb{N} \to \mathbb{Z}$ with $h_N = h_0$ and $h_m \neq h_0$. | [`lean/AtlasStatement.lean`](lean/AtlasStatement.lean), [`lean/AtlasProof.lean`](lean/AtlasProof.lean) |
 | **Theorem 7 (`v0.4`):** Whenever uncontrollable background $A$ ($W_H = 0$) has strictly lower refresh cost than controllable state $D$ ($r_A < r_D$, i.e. $\alpha > \beta$ in `arXiv:2612.26987`), every action-blind marginal objective prefers $A$, whereas `Balanced-GramReg` nullspace quenching + IDM strictly reverses the global preference to $D$ whenever $\lambda_{\text{gram}} v^2 + \lambda_{\text{idm}}(\sigma_u^2 - \text{err}_u) > (r_D - r_A)v$. | **Lean 4.36.0 kernel** (`0 sorry`, `0` custom axioms, core `Int`) | Two-factor refresh cost decomposition at matched unit variance $v > 0$. | [`lean/ChenEscapeStatement.lean`](lean/ChenEscapeStatement.lean), [`lean/ChenEscapeProof.lean`](lean/ChenEscapeProof.lean) |
 | **Theorem 8 (`v0.4`):** In $1 + K_{\text{null}}$ latent dimensions ($K_{\text{null}} \ge 1$), isotropic `SIGReg + IDM` (`A²-JEPA`) suffers background-clutter dominance ($K_{\text{null}} \cdot \text{bg\_shift} > \text{ctrl\_signal}$), whereas `Balanced-GramReg` nullspace quenching preserves controllable-signal dominance ($K_{\text{null}} \cdot \varepsilon_{\text{shift}} < \text{ctrl\_signal}$). | **Lean 4.36.0 kernel** (`0 sorry`, `0` custom axioms, core `Int`) | Orthogonal controllable + $K_{\text{null}}$ uncontrollable subspace decomposition under background shift. | [`lean/ChenEscapeProof.lean`](lean/ChenEscapeProof.lean) |
-| **Pretrained Meta `DINOv2-S/14` (`Apache-2.0`) on 3D MuJoCo `dm_control` & `pymunk` `PushT` across 5 seeds (`v0.5`):** `719.4 / 1000` return (`20.9%` nuisance vs `93.6%` `SIGReg` / `80.4%` `A²-JEPA`) on `cartpole-balance`, `25.0%` vs `5.0%` (`5.0x`) shifted-BG reach on `reacher-easy`, and `R² = 0.613` vs `-0.023` (`34.1%` vs `25.6%` IoU) on `PushT`. | **Empirical PyTorch + MuJoCo 4.2 + Pymunk** (RTX 3090, `140x140` RGB, `vit_small_patch14_dinov2.lvd142m`) | Identical downstream `Q = I` LQR (`cartpole`) and Latent MPC/CEM (`reacher`, `PushT`); deterministic L2 predictor still averages symmetric left/right `PushT` contact modes (`C04` scope). | [`benchmarks/v05_dinov2_community_benchmarks.py`](benchmarks/v05_dinov2_community_benchmarks.py), [`results/v05_dinov2_benchmark_results.json`](results/v05_dinov2_benchmark_results.json) |
+| **Theorem 9 (`v0.6`):** Across any symmetric contact bifurcation $\{z_0 + \Delta, z_0 - \Delta\}$ ($\Delta \neq 0$), deterministic L2 risk decomposes identically as $2(\hat{z} - z_0)^2 + 2\Delta^2$, uniquely forcing midpoint collapse $\hat{z}^* = z_0$ with positive dead-zone error $2\Delta^2 > 0$, whereas a branch-resolved flow achieves $0$ branch error and restricting Flow Matching to $U_{\text{ctrl}}$ strictly lowers rollout error vs. ambient flow across $K_{\text{null}} > 0$ distractor channels ($\varepsilon_{\text{null}} < v_{\text{null}}$). | **Lean 4.36.0 kernel** (`0 sorry`, `0` custom axioms, core `Int`) | Symmetric two-branch contact split and $d_{\text{ctrl}} + K_{\text{null}}$ subspace error decomposition. | [`lean/SubspaceFlowStatement.lean`](lean/SubspaceFlowStatement.lean), [`lean/SubspaceFlowProof.lean`](lean/SubspaceFlowProof.lean) |
+| **`GramianSubspaceFlowPredictor` (`v0.6`) on 16D bifurcation corridor & `DINOv2-S/14` Dual-Dock `PushT` across 5 seeds:** `44.8%` vs `5.6%` (`8.0x`) safe corridor reach (`17.6%` vs `88.0%` crash, `0.00000` nullspace spread) and `45.1%` vs `15.5%` (`2.91x`) Shapely Dual-Dock `PushT` IoU (`0.266` vs `0.736` Chamfer). | **Empirical PyTorch + DINOv2 + Pymunk** (RTX 3090, 5 seeds: `11, 23, 37, 53, 71`) | `12`-step Heun Rectified Flow ODE inside Procrustes-anchored $U_{\text{ctrl}}$ (`d=2` corridor, `d=5` `PushT`). | [`benchmarks/v06_subspace_flow_benchmarks.py`](benchmarks/v06_subspace_flow_benchmarks.py), [`results/v06_subspace_flow_results.json`](results/v06_subspace_flow_results.json) |
+| **Pretrained Meta `DINOv2-S/14` (`Apache-2.0`) on 3D MuJoCo `dm_control` & `pymunk` `PushT` across 5 seeds (`v0.5`):** `719.4 / 1000` return (`20.9%` nuisance vs `93.6%` `SIGReg` / `80.4%` `A²-JEPA`) on `cartpole-balance`, `25.0%` vs `5.0%` (`5.0x`) shifted-BG reach on `reacher-easy`, and `R² = 0.613` vs `-0.023` (`34.1%` vs `25.6%` IoU) on `PushT`. | **Empirical PyTorch + MuJoCo 4.2 + Pymunk** (RTX 3090, `140x140` RGB, `vit_small_patch14_dinov2.lvd142m`) | Identical downstream `Q = I` LQR (`cartpole`) and Latent MPC/CEM (`reacher`, `PushT`); `C04` symmetric split resolved in `v0.6.0`. | [`benchmarks/v05_dinov2_community_benchmarks.py`](benchmarks/v05_dinov2_community_benchmarks.py), [`results/v05_dinov2_benchmark_results.json`](results/v05_dinov2_benchmark_results.json) |
 | **Nonlinear RGB ConvNet & `16×16` Patch-ViT control across 5 seeds (`11, 23, 37, 53, 71`):** `100.0%` upright RGB Pendulum, `82.3%` upright RGB CartPole, `90.8%` RGB U-Maze drift recovery (`5.0x` fewer graph calls), **`100.0%` (`5/5` seeds) RGB `180-deg` Swing-Up**, and **`100.0%` nominal / `99.4%` OOD lighting `16×16` ViT control (`R² = 0.996`)**. | **Empirical PyTorch** (RTX 3090, `64x64` RGB pairs with moving distractors) | Continuous Adam/AdamW optimization over nonlinear encoders; Lean does not verify non-convex SGD trajectories. | [`benchmarks/`](benchmarks/), [`results/`](results/) |
-| **High-dimension ViT, DINOv2/DINOv3 prefix stripping, sub-patch value readout, BN-free supply, and security guards:** zero `NaN` backward gradients (`fp32`/`bf16`/MPS), batch-size-invariant log-det supply, affine-lighting invariance, and `weights_only=True` static audit. | **Automated `pytest` suite** (`23/23` unit tests + `autograd.gradcheck`) | `float64` thin-SVD & Lorentzian-damped `eigh`, Ledoit-Wolf shrinkage, `slogdet`, and step-45 DARE residual guard (`<= 1e-4`). | [`src/jepa_gramreg/`](src/jepa_gramreg/), [`tests/`](tests/) |
+| **High-dimension ViT, DINOv2/DINOv3 prefix stripping, Procrustes subspace anchoring, subspace flow, sub-patch value readout, BN-free supply, and security guards:** zero `NaN` backward gradients (`fp32`/`bf16`/MPS), batch-size-invariant log-det supply, affine-lighting invariance, and `weights_only=True` static audit. | **Automated `pytest` suite** (`26/26` unit tests + `autograd.gradcheck`) | `float64` thin-SVD & Orthogonal Procrustes alignment, Lorentzian-damped `eigh`, Ledoit-Wolf shrinkage, `slogdet`, and step-45 DARE residual guard (`<= 1e-4`). | [`src/jepa_gramreg/`](src/jepa_gramreg/), [`tests/`](tests/) |
 
 ## Benchmark evidence (5 seeds: `11, 23, 37, 53, 71`)
+
+### v0.6.0: Closing the `C04` Multimodal Bifurcation Wall via `GramianSubspaceFlowPredictor` (`Theorem 9`)
+
+Evaluates Procrustes-anchored conditional Rectified Flow Matching inside $U_{\text{ctrl}}$ against full-ambient latent flow (`SIGReg + Ambient Flow`) and `v0.5.0` deterministic L2 JEPA prediction (`GramReg + Det-L2`) across 5 seeds (`11, 23, 37, 53, 71`):
+
+| Multimodal Bifurcation Benchmark (5 seeds: `11, 23, 37, 53, 71`) | Metric | `Ambient Flow + SIGReg` | `v0.5.0 GramReg + Deterministic L2` | **`v0.6.0 GramReg + GramianSubspaceFlow`** |
+| :--- | :--- | :---: | :---: | :---: |
+| **A. `16D` Symmetric Wedge-Bifurcation Corridor** (`d_ctrl = 2`, `K_null = 14`) | Safe Corridor Goal Reach (`%`) | `9.2% ± 7.2%` | `5.6% ± 11.2%` (`0%` on `4/5` seeds) | **`44.8% ± 8.8%`** (`8.0x` `Det-L2`, `5/5` seeds win) |
+| | Wedge Hazard Crash Rate (`%`, lower is better) | `62.0%` | `88.0%` (midpoint trap) | **`17.6%`** (`5.0x` crash reduction) |
+| | Nullspace (`14D`) Generative Spread | `0.35877` | n/a (deterministic) | **`0.00000`** (exact $\ker W_H$ isolation) |
+| **B. Pretrained `DINOv2-S/14` Symmetric Dual-Dock `PushT`** (video table + 2 pucks) | Shapely Dual-Dock T-Goal IoU (`%`) | `19.1% ± 1.5%` | `15.5% ± 0.7%` (center dead-zone) | **`45.1% ± 11.7%`** (`2.91x` `Det-L2`, up to `54.3%`) |
+| | Bimodal Branch Chamfer Error (lower is better) | `1.922` | `0.736` | **`0.266`** (`2.77x` sharper than `Det-L2`, `7.2x` `Ambient`) |
+| | Per-Seed Dual-Dock IoU (`11, 23, 37, 53, 71`) | `[18.3, 18.8, 16.8, 20.9, 20.6]` | `[14.4, 15.3, 16.3, 15.5, 16.3]` | **`[53.9, 54.3, 54.1, 25.3, 38.0]`** (`5/5` seeds win) |
+
+---
 
 ### v0.5.0: Real pretrained Meta `DINOv2-S/14` (`Apache-2.0`) on video-distracted 3D MuJoCo `dm_control` and rigid-body `PushT`
 
@@ -345,22 +377,41 @@ if step_result.needs_global_replan and step_result.drift_decision is not None:
     print("Drift detected:", step_result.drift_decision.dominant_cause)
 ```
 
+### 5. Multimodal contact bifurcation forecasting inside $U_{\text{ctrl}}$ (`v0.6.0`)
+
+```python
+from jepa_gramreg import GramianSubspaceFlowPredictor
+
+# Restrict conditional Rectified Flow Matching strictly to the d=5 controllable Gramian axes
+# (0 generative parameters or stochastic noise injected into the D-d distractor nullspace):
+flow_pred = GramianSubspaceFlowPredictor(latent_dim=32, action_dim=2, subspace_dim=5, hidden_dim=128)
+
+# Training: Procrustes-anchors U_ctrl to prevent eigh sign flips, then computes late-weighted flow MSE
+loss_flow, diag = flow_pred.flow_matching_loss(z_t, a_t, z_next, return_diagnostics=True)
+
+# Planning / Branch Rollouts: draw M=8 antipodal-paired future branches [B, 8, 32] via 12-step Heun ODE
+branches = flow_pred.sample_branches(z_t, a_t, num_branches=8, num_steps=12)
+```
+
 ## Reproducing unit tests, Lean 4 proofs, RTX 3090 benchmarks, and Gradio Space explorer
 
 ```bash
-# 1. Run all 23 Python unit tests (DINOv2/v3 prefix stripping, sub-patch value readout, bf16, BN-free supply, Gradio app)
+# 1. Run all 26 Python unit tests (Procrustes subspace anchoring, bimodal SubspaceFlow, DINOv2/v3, bf16, Gradio app)
 pytest -q
 
-# 2. Compile and audit all 8 Lean 4.36.0 theorems (0 sorry, 0 native_decide, 0 custom axioms, -DwarningAsError=true)
+# 2. Compile and audit all 9 Lean 4.36.0 theorems (0 sorry, 0 native_decide, 0 custom axioms, -DwarningAsError=true)
 python scripts/verify_lean_zero_sorry.py
 
-# 3. Reproduce the 5-seed v0.5.0 real DINOv2-S/14 community benchmarks (MuJoCo dm_control + pymunk PushT) & rollout GIFs
+# 3. Reproduce the 5-seed v0.6.0 GramianSubspaceFlow multimodal bifurcation benchmarks & Dual-Dock PushT GIF
+python benchmarks/v06_subspace_flow_benchmarks.py
+
+# 4. Reproduce the 5-seed v0.5.0 real DINOv2-S/14 community benchmarks (MuJoCo dm_control + pymunk PushT) & rollout GIFs
 python benchmarks/v05_dinov2_community_benchmarks.py
 
-# 4. Launch the interactive Gradio / Hugging Face Space DINOv2 keypoint & Gramian explorer
+# 5. Launch the interactive Gradio / Hugging Face Space DINOv2 keypoint & Gramian explorer
 python app/gradio_space_app.py
 
-# 5. Reproduce earlier Paper #2 Gate probes and 5-seed v0.2 / v0.3 / v0.4 RGB benchmarks + cards
+# 6. Reproduce earlier Paper #2 Gate probes and 5-seed v0.2 / v0.3 / v0.4 RGB benchmarks + cards
 python benchmarks/paper2_gate_probe.py
 python benchmarks/v02_v03_visual_benchmarks.py
 python benchmarks/v04_benchmarks_and_cards.py
@@ -392,6 +443,7 @@ python benchmarks/v04_benchmarks_and_cards.py
 - **LeWAM (`MinghaoFu/lewam`) & INTACT (`zju3dv/INTACT-JEPA`):** Minghao Fu, Tavis Siebert, Eryk Halicki, and Randall Balestriero (*LeWAM: End-to-End World and Action Modeling with JEPAs*, 2026, `arXiv:2610.12818`, [GitHub](https://github.com/MinghaoFu/lewam), MIT, validating `SpatialSoftmaxPool2d`); Junhan Sun, Hao Zhao, Guofeng Zhang, and collaborators (*INTACT*, 2026, `arXiv:2607.26056`, [GitHub](https://github.com/zju3dv/INTACT-JEPA), MIT).
 - **Preplay, Round-Trip Check & Drift Diagnosis:** Zihan Jin, Shawn Li, Yuehan Qin, Defu Cao, and Yue Zhao (*Preplay*, 2026, `arXiv:2612.21260`); Huiyuan Tian, Chih-Yung Wen, and Shijian Li (*Round-Trip Check*, 2026, `arXiv:2611.27124`); Belén Gotz and collaborators (*Detection Is Free, Diagnosis Is Not*, NeurIPS 2026 InterpScience Workshop, motivating `DriftDecision` encoder-vs-predictor decomposition); Zheyuan Zhang (*ExpJEPA*, 2026).
 - **Fast-JEPA, Drift-JEPA & community pedagogy:** Yao Zhang et al. (`arXiv:2611.25927`); Yuntian Gao (`arXiv:2606.26217`); Menghao Yin et al. (`arXiv:2612.22331`); `@paradite_` for the 0%-to-100% visual JEPA pipeline taxonomy.
+- **Conditional Flow Matching, Rectified Flow & Orthogonal Procrustes Alignment (`v0.6.0`):** Yaron Lipman, Ricky T. Q. Chen, Heli Ben-Hamu, Maximilian Nickel, and Matt Le (*Flow Matching for Generative Modeling*, ICLR 2023, [`arXiv:2210.02747`](https://arxiv.org/abs/2210.02747)); Xingchao Liu, Chengyue Gong, and Qiang Liu (*Flow Straight and Fast: Learning to Generate and Transfer Data with Rectified Flow*, ICLR 2023, [`arXiv:2209.03003`](https://arxiv.org/abs/2209.03003)); Peter H. Schönemann (*A Generalized Solution of the Orthogonal Procrustes Problem*, Psychometrika 1966).
 
 ## Citation
 

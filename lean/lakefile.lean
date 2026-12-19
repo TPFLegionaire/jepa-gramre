@@ -27,3 +27,9 @@ lean_lib «ChenEscapeStatement» where
 
 @[default_target]
 lean_lib «ChenEscapeProof» where
+
+@[default_target]
+lean_lib «SubspaceFlowStatement» where
+
+@[default_target]
+lean_lib «SubspaceFlowProof» where

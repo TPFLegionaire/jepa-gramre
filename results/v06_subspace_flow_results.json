@@ -1,0 +1,116 @@
+{
+  "version": "0.6.0",
+  "backbone": "vit_small_patch14_dinov2.lvd142m",
+  "backbone_license": "Apache-2.0",
+  "device": "NVIDIA GeForce RTX 3090",
+  "elapsed_seconds": 231.3,
+  "seeds": [
+    11,
+    23,
+    37,
+    53,
+    71
+  ],
+  "benchmark_a_16d_wedge_bifurcation_corridor": {
+    "seeds": [
+      11,
+      23,
+      37,
+      53,
+      71
+    ],
+    "mean_safe_goal_pct": {
+      "ambient_flow_sigreg": 9.2,
+      "det_l2_gramreg_v05": 5.6,
+      "subspace_flow_gramreg_v06": 44.8
+    },
+    "std_safe_goal_pct": {
+      "ambient_flow_sigreg": 7.2,
+      "det_l2_gramreg_v05": 11.2,
+      "subspace_flow_gramreg_v06": 8.8
+    },
+    "mean_crash_pct": {
+      "ambient_flow_sigreg": 62.0,
+      "det_l2_gramreg_v05": 88.0,
+      "subspace_flow_gramreg_v06": 17.6
+    },
+    "mean_nullspace_generative_spread": {
+      "ambient_flow_sigreg": 0.35877,
+      "subspace_flow_gramreg_v06": 0.0
+    },
+    "per_seed_safe_goal_pct": {
+      "ambient_flow_sigreg": [
+        22.0,
+        0.0,
+        8.0,
+        10.0,
+        6.0
+      ],
+      "det_l2_gramreg_v05": [
+        28.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "subspace_flow_gramreg_v06": [
+        60.0,
+        40.0,
+        42.0,
+        34.0,
+        48.0
+      ]
+    }
+  },
+  "benchmark_b_dinov2_dualdock_pusht": {
+    "seeds": [
+      11,
+      23,
+      37,
+      53,
+      71
+    ],
+    "mean_dual_dock_iou_pct": {
+      "ambient_flow_sigreg": 19.1,
+      "det_l2_gramreg_v05": 15.5,
+      "subspace_flow_gramreg_v06": 45.1
+    },
+    "std_dual_dock_iou_pct": {
+      "ambient_flow_sigreg": 1.5,
+      "det_l2_gramreg_v05": 0.7,
+      "subspace_flow_gramreg_v06": 11.7
+    },
+    "mean_bimodal_chamfer_error": {
+      "ambient_flow_sigreg": 1.922,
+      "det_l2_gramreg_v05": 0.736,
+      "subspace_flow_gramreg_v06": 0.266
+    },
+    "mean_pose_r2": {
+      "sigreg": 0.266,
+      "gramreg": 0.548
+    },
+    "per_seed_dual_dock_iou_pct": {
+      "ambient_flow_sigreg": [
+        18.3,
+        18.8,
+        16.8,
+        20.9,
+        20.6
+      ],
+      "det_l2_gramreg_v05": [
+        14.4,
+        15.3,
+        16.3,
+        15.5,
+        16.3
+      ],
+      "subspace_flow_gramreg_v06": [
+        53.9,
+        54.3,
+        54.1,
+        25.3,
+        38.0
+      ]
+    }
+  }
+}

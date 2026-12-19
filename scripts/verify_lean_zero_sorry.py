@@ -25,6 +25,7 @@ AUDITED_DECLARATIONS: list[tuple[str, str, str]] = [
     ("Theorem 6 (Closed-Loop S^1 Atlas)", "AtlasProof.lean", "theorem6_closed_loop_atlas_proof"),
     ("Theorem 7 (Persistent-Background Escape)", "ChenEscapeProof.lean", "theorem7_persistent_background_escape_proof"),
     ("Theorem 8 (Multi-D Nullspace Clutter Quench)", "ChenEscapeProof.lean", "theorem8_multidim_nullspace_clutter_suppression_proof"),
+    ("Theorem 9 (Gramian Subspace Flow Bifurcation)", "SubspaceFlowProof.lean", "theorem9_gramian_subspace_flow_proof"),
 ]
 
 

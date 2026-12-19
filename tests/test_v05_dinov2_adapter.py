@@ -35,8 +35,8 @@ class _MockDINOBackbone(nn.Module):
         return self.norm(toks)
 
 
-def test_version_is_050() -> None:
-    assert jg.__version__ == "0.5.0"
+def test_version_is_at_least_050() -> None:
+    assert tuple(int(x) for x in jg.__version__.split(".")) >= (0, 5, 0)
 
 
 def test_extract_spatial_patch_tokens_strips_cls_and_registers_cleanly() -> None:

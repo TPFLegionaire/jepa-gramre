@@ -52,8 +52,14 @@ from jepa_gramreg.numerics import (
     solve_discrete_lqr_guarded,
     temporal_variance_fraction,
 )
+from jepa_gramreg.subspace_flow import (
+    GramianSubspaceFlowPredictor,
+    ProcrustesSubspaceAnchor,
+    SubspaceFlowDiagnostics,
+    align_subspace_procrustes,
+)
 
-__version__ = "0.5.0"
+__version__ = "0.6.0"
 
 __all__ = [
     "__version__",
@@ -72,16 +78,20 @@ __all__ = [
     "GatedResidualPredictor",
     "GramRegDiagnostics",
     "GramianMahalanobisMetric",
+    "GramianSubspaceFlowPredictor",
     "LeJEPAGramRegLoss",
     "LocalChartLQRAtlas",
     "NullspaceGramianAdapter",
     "PretrainedViTGramRegAdapter",
+    "ProcrustesSubspaceAnchor",
     "RiccatiResult",
     "SpatialSoftmaxPool2d",
+    "SubspaceFlowDiagnostics",
     "SupplyCoupledBalancedGramReg",
     "SupplyCoupledDiagnostics",
     "WaypointAdapter",
     "WaypointStepResult",
+    "align_subspace_procrustes",
     "balanced_gramreg_loss",
     "bn_free_logdet_capacity",
     "compute_controllability_gramian",
