@@ -15,6 +15,8 @@ import shutil
 import tempfile
 import urllib.request
 
+os.environ.setdefault("HF_HUB_DISABLE_XET", "1")
+
 from huggingface_hub import HfApi
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -83,9 +85,9 @@ license: mit
 short_description: Controllability-Gramian JEPA, Flow, Curiosity & LeRobot
 ---
 
-# `jepa-gramreg v1.0.0` Interactive World-Model Explorer
+# `jepa-gramreg v1.0.1` Interactive World-Model Explorer
 
-Interactive companion Space for **[`jepa-gramreg` (`v1.0.0`)](https://github.com/TPFLegionaire/jepa-gramre)** (Zenodo DOI: [`10.5281/zenodo.25316851`](https://doi.org/10.5281/zenodo.25316851), **12 machine-checked Lean 4.36.0 theorems**, `0 sorry`, `0` custom axioms):
+Interactive companion Space for **[`jepa-gramreg` (`v1.0.1`)](https://github.com/TPFLegionaire/jepa-gramre)** (Zenodo DOI: [`10.5281/zenodo.25316851`](https://doi.org/10.5281/zenodo.25316851), **12 machine-checked Lean 4.36.0 theorems**, `0 sorry`, `0` custom axioms):
 
 1. **Pretrained Meta `DINOv2-S/14` Spotlight, Auto-Rank Gramian & `v1.0.0` Kalman Minimal-Realization Inspector (`Theorem 12`)**
 2. **Live Auto-Rank `GramianSubspaceFlowPredictor` (`Theorem 9`) & `GramianCuriosityExplorer` (`Theorems 10 & 11`, `subspace_dim=None`)**
@@ -137,11 +139,17 @@ if __name__ == "__main__":
             for jf in sorted((REPO_ROOT / "results").glob("*.json")):
                 shutil.copy2(jf, stage / "results" / jf.name)
 
+        if (REPO_ROOT / "docs" / "assets").exists():
+            (stage / "docs" / "assets").mkdir(parents=True, exist_ok=True)
+            for af in sorted((REPO_ROOT / "docs" / "assets").iterdir()):
+                if af.is_file() and af.suffix.lower() in {".png", ".gif", ".jpg", ".jpeg", ".svg"}:
+                    shutil.copy2(af, stage / "docs" / "assets" / af.name)
+
         commit_info = api.upload_folder(
             repo_id=repo_id,
             repo_type="space",
             folder_path=str(stage),
-            commit_message="Deploy jepa-gramreg v1.0.0 Kalman Minimal-Realization & Closed-Loop LeRobot Space",
+            commit_message="Deploy jepa-gramreg v1.0.1 with auto-rendered visuals, benchmark charts, and rollout GIFs",
         )
 
     runtime = api.get_space_runtime(repo_id=repo_id)

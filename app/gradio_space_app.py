@@ -15,6 +15,7 @@ Run locally:
 
 from __future__ import annotations
 
+import base64
 import json
 import math
 from pathlib import Path
@@ -37,8 +38,52 @@ from jepa_gramreg import (
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 RESULTS_DIR = REPO_ROOT / "results"
+ASSETS_DIR = REPO_ROOT / "docs" / "assets"
 RESULTS_V05_PATH = RESULTS_DIR / "v05_dinov2_benchmark_results.json"
 DEFAULT_RES = 140  # 10x10 DINOv2-S/14 patch grid
+
+RESULT_VISUAL_MAP: dict[str, tuple[str, str, str]] = {
+    "v10_kalman_benchmark_results.json": (
+        "card13_v10_kalman_minimal_realization.png",
+        "card13_v10_closedloop_pusht.gif",
+        "v1.0.1 Closed-Loop DINOv2 LeRobot PushT (LeWM AvgPool+SIGReg vs Kalman W_H + O_H)",
+    ),
+    "v09_lerobot_benchmark_results.json": (
+        "card12_v09_lerobot_benchmarks.png",
+        "card12_lerobot_aloha_pusht_spotlight.gif",
+        "v0.9.0 Real Hugging Face LeRobot Datasets (lerobot/pusht_image & 14-DoF Bimanual ALOHA)",
+    ),
+    "v07_gramian_curiosity_results.json": (
+        "card11_v07_gramian_curiosity.png",
+        "card11_gramian_curiosity_exploration.gif",
+        "v0.7.0 Autonomous Online Exploration Escaping the Broadcast Noisy-TV Trap",
+    ),
+    "v06_subspace_flow_results.json": (
+        "card10_v06_subspace_flow.png",
+        "card10_pusht_bifurcation_flow.gif",
+        "v0.6.0 Procrustes-Anchored Subspace Flow Resolving Symmetric Dual-Dock PushT",
+    ),
+    "v05_dinov2_benchmark_results.json": (
+        "card8_v05_community_benchmarks.png",
+        "card8_dmcontrol_dinov2_comparison.gif",
+        "v0.5.0 Pretrained Meta DINOv2-S/14 on Video-Distracted 3D MuJoCo dm_control",
+    ),
+    "v04_benchmark_results.json": (
+        "card7_v04_chen_escape_and_5seed_atlas.png",
+        "card6_atlas_360_swingup.gif",
+        "v0.4.0 100.0% 5/5-Seed 180-Degree RGB Swing-Up & Persistent-Background Escape",
+    ),
+    "v02_v03_benchmark_results.json": (
+        "card5_umaze_drift_summary.png",
+        "card5_umaze_drift_comparison.gif",
+        "v0.2.0 / v0.3.0 U-Maze Topological Waypoints & Block-Sum Crosswind Drift Recovery",
+    ),
+    "paper2_gate_results.json": (
+        "card2_architecture_diagram.png",
+        "card1_pixel_rollout_comparison.gif",
+        "v0.1.0 Foundation: Closed-Loop 64x64 RGB CartPole Under Moving Distractors",
+    ),
+}
 
 
 def _has_dm_control() -> bool:
@@ -297,28 +342,28 @@ def run_live_autorank_subspace_demo(
         )
     chosen_u = explorer.select_action(z_q, num_candidates=96, plan_horizon=3, generator=g)[0].tolist()
 
-    # Render clean 2-panel PIL visualization
-    w_im, h_im = 520, 250
+    # Render clean 2-panel PIL visualization with top header band clearing Gradio's floating label pill
+    w_im, h_im = 560, 290
     img = Image.new("RGB", (w_im, h_im), (15, 23, 42))
     dr = ImageDraw.Draw(img)
-    dr.rectangle((12, 12, 250, 238), outline=(71, 85, 105), width=1)
-    dr.rectangle((270, 12, 508, 238), outline=(71, 85, 105), width=1)
-    dr.text((22, 18), f"v0.6+v0.8 Flow (Auto rank={flow.subspace_dim})", fill=(226, 232, 240))
-    dr.text((280, 18), f"v0.7+v0.8 Curiosity (Auto rank={explorer.subspace_dim})", fill=(226, 232, 240))
+    dr.rectangle((14, 40, 268, 276), outline=(71, 85, 105), width=1)
+    dr.rectangle((292, 40, 546, 276), outline=(71, 85, 105), width=1)
+    dr.text((22, 48), f"Subspace Flow (Auto rank={flow.subspace_dim})", fill=(226, 232, 240))
+    dr.text((302, 48), f"Gramian Curiosity (Auto rank={explorer.subspace_dim})", fill=(226, 232, 240))
 
     # Left panel: central red Det-L2 crash vs green bimodal branches
-    dr.ellipse((150, 113, 174, 137), fill=(239, 68, 68))
+    dr.ellipse((158, 148, 182, 172), fill=(239, 68, 68))
     for bi in range(branches.shape[0]):
-        bx = int(np.clip(80 + branches[bi, 0] * 115, 22, 240))
-        by = int(np.clip(125 - branches[bi, 1] * 78, 36, 228))
+        bx = int(np.clip(86 + branches[bi, 0] * 120, 24, 256))
+        by = int(np.clip(160 - branches[bi, 1] * 82, 70, 266))
         dr.ellipse((bx - 4, by - 4, bx + 4, by + 4), fill=(34, 197, 94), outline=(255, 255, 255))
 
     # Right panel: red Noisy-TV zone on left vs chosen exploration vector pointing right
-    dr.rectangle((278, 42, 378, 228), fill=(69, 10, 10), outline=(239, 68, 68))
-    dr.text((288, 125), f"Noisy TV\n(std={tv_noise_std:.1f})", fill=(252, 165, 165))
-    ox, oy = 389, 135
-    tx = int(np.clip(ox + chosen_u[0] * 88, 282, 498))
-    ty = int(np.clip(oy - chosen_u[1] * 68, 44, 226))
+    dr.rectangle((300, 70, 404, 266), fill=(69, 10, 10), outline=(239, 68, 68))
+    dr.text((312, 154), f"Noisy TV\n(std={tv_noise_std:.1f})", fill=(252, 165, 165))
+    ox, oy = 416, 168
+    tx = int(np.clip(ox + chosen_u[0] * 96, 306, 536))
+    ty = int(np.clip(oy - chosen_u[1] * 72, 74, 264))
     dr.line((ox, oy, tx, ty), fill=(34, 197, 94), width=4)
     dr.ellipse((tx - 6, ty - 6, tx + 6, ty + 6), fill=(34, 197, 94), outline=(255, 255, 255))
 
@@ -345,12 +390,62 @@ def load_cached_v05_results() -> dict[str, Any]:
     return {"status": "Run `python benchmarks/v05_dinov2_community_benchmarks.py` to populate 5-seed metrics."}
 
 
-def load_all_cached_results(selected_file: str = "v07_gramian_curiosity_results.json") -> dict[str, Any]:
+def load_all_cached_results(selected_file: str = "v10_kalman_benchmark_results.json") -> dict[str, Any]:
     """Load any committed 5-seed benchmark JSON from `results/`."""
     target = RESULTS_DIR / selected_file
     if target.exists():
         return json.loads(target.read_text(encoding="utf-8"))
     return load_cached_v05_results()
+
+
+def resolve_benchmark_visual_bundle(
+    selected_file: str = "v10_kalman_benchmark_results.json",
+) -> tuple[str | None, str, dict[str, Any]]:
+    """Return `(chart_png_path, animated_gif_html, results_json)` for Tab 3."""
+    data = load_all_cached_results(selected_file)
+    png_name, gif_name, caption = RESULT_VISUAL_MAP.get(
+        selected_file,
+        (
+            "card13_v10_kalman_minimal_realization.png",
+            "card13_v10_closedloop_pusht.gif",
+            "Verified 5-Seed Closed-Loop Rollout Comparison",
+        ),
+    )
+    png_path = ASSETS_DIR / png_name
+    gif_path = ASSETS_DIR / gif_name
+    chart_out = str(png_path) if png_path.exists() else None
+
+    if gif_path.exists():
+        b64_gif = base64.b64encode(gif_path.read_bytes()).decode("ascii")
+        gif_html = (
+            '<div style="border:1px solid rgba(148,163,184,0.35);border-radius:8px;padding:10px;'
+            'background:rgba(15,23,42,0.03);text-align:center;">'
+            f'<div style="font-size:12px;font-weight:600;margin-bottom:8px;">{caption}</div>'
+            f'<img src="data:image/gif;base64,{b64_gif}" alt="{caption}" '
+            'style="max-width:100%;max-height:320px;border-radius:6px;display:inline-block;" />'
+            "</div>"
+        )
+    else:
+        gif_html = '<div style="padding:12px;font-size:13px;">Rollout animation asset not found.</div>'
+
+    return chart_out, gif_html, data
+
+
+def _make_fast_foreground_preview(
+    env_name: str = "pymunk: PushT rigid-body",
+    scene_id: int = 7,
+    phase: float = 1.4,
+    pose: float = 0.14,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Instant (<10ms) initial preview before DINOv2-S/14 finishes loading via `demo.load`."""
+    rgb, _ = render_environment_frame(env_name, scene_id=scene_id, phase=phase, tilt_or_angle=pose)
+    bg = make_distractor_background(scene_id=scene_id, phase=phase, res=rgb.shape[0])
+    diff = np.abs(rgb.astype(np.float32) - bg.astype(np.float32)).mean(axis=-1)
+    h_u8 = np.clip(diff / max(float(diff.max()), 1.0), 0.0, 1.0)
+    overlay = rgb.astype(np.float32) * (0.35 + 0.65 * h_u8[:, :, None])
+    overlay[:, :, 0] = np.clip(overlay[:, :, 0] + 145.0 * (h_u8 ** 1.2), 0.0, 255.0)
+    overlay[:, :, 1] = np.clip(overlay[:, :, 1] + 55.0 * (h_u8 ** 1.6), 0.0, 255.0)
+    return rgb, overlay.astype(np.uint8)
 
 
 _CACHED_ADAPTER: DINOv2ControlAdapter | None = None
@@ -398,13 +493,25 @@ def build_gradio_blocks() -> Any:
         )
     )
 
-    with gr.Blocks(title="jepa-gramreg v1.0.0: Kalman Minimal-Realization JEPA World Model Explorer") as demo:
-        gr.Markdown(
-            "## `jepa-gramreg v1.0.0`: Kalman Minimal-Realization JEPA Control, Subspace Flow, Curiosity & LeRobot\n"
-            "Drop-in MIT PyTorch layer for action-conditioned JEPA world models (`eb_jepa`, `lejepa`, `le-wm`, "
-            "`stable-worldmodel`, Hugging Face `LeRobot`), backed by **12 machine-checked Lean 4.36.0 theorems** (`0 sorry`, "
-            "`0` custom axioms). [GitHub Repository](https://github.com/TPFLegionaire/jepa-gramre) · "
-            "[Zenodo Paper](https://doi.org/10.5281/zenodo.25316851)"
+    init_rgb, init_attn = _make_fast_foreground_preview("pymunk: PushT rigid-body", 7, 1.4, 0.14)
+    init_sim_img, init_sim_json = run_live_autorank_subspace_demo(3.2, 10)
+    init_chart_path, init_gif_html, init_res_json = resolve_benchmark_visual_bundle(default_res_file)
+
+    with gr.Blocks(
+        title="jepa-gramreg v1.0.1: Kalman Minimal-Realization JEPA World Model Explorer",
+    ) as demo:
+        gr.HTML(
+            '<div style="padding-right:250px;line-height:1.5;">'
+            '<h2 style="margin:0 0 6px 0;"><code>jepa-gramreg v1.0.1</code>: Kalman Minimal-Realization JEPA Control, '
+            "Subspace Flow, Curiosity &amp; LeRobot</h2>"
+            "<p style=\"margin:0 0 8px 0;\">Drop-in MIT PyTorch layer for action-conditioned JEPA world models "
+            "(<code>eb_jepa</code>, <code>lejepa</code>, <code>le-wm</code>, <code>stable-worldmodel</code>, "
+            "Hugging Face <code>LeRobot</code>), backed by <strong>12 machine-checked Lean 4.36.0 theorems</strong> "
+            "(<code>0 sorry</code>, <code>0</code> custom axioms). "
+            '<a href="https://github.com/TPFLegionaire/jepa-gramre/releases/tag/v1.0.1" target="_blank">GitHub Repository &amp; Release</a> · '
+            '<a href="https://colab.research.google.com/github/TPFLegionaire/jepa-gramre/blob/main/notebooks/jepa_gramreg_quickstart.ipynb" target="_blank">1-Click Google Colab</a> · '
+            '<a href="https://doi.org/10.5281/zenodo.25316851" target="_blank">Zenodo Paper</a></p>'
+            "</div>"
         )
 
         with gr.Tab("1. Live DINOv2-S/14 Spotlight & Auto-Rank Gramian"):
@@ -429,9 +536,23 @@ def build_gradio_blocks() -> Any:
             run_btn = gr.Button("Render Distracted Frame & Run DINOv2ControlAdapter", variant="primary")
 
             with gr.Row():
-                raw_img = gr.Image(label="Distracted Camera Input (>85% Uncontrollable Pixels)")
-                attn_img = gr.Image(label="DINOv2 SpatialSoftmax Keypoint Spotlight Overlay")
-            diag_json = gr.JSON(label="Auto-Rank Controllability-Gramian Spectrum vs Isotropic SIGReg Target")
+                raw_img = gr.Image(
+                    value=init_rgb,
+                    label="Distracted Camera Input (>85% Uncontrollable Pixels)",
+                    interactive=False,
+                )
+                attn_img = gr.Image(
+                    value=init_attn,
+                    label="DINOv2 SpatialSoftmax Keypoint Spotlight Overlay",
+                    interactive=False,
+                )
+            diag_json = gr.JSON(
+                value={
+                    "status": "Auto-running live pretrained Meta DINOv2-S/14 spotlight & Kalman Theorem 12 diagnostics...",
+                    "default_environment": "pymunk: PushT rigid-body",
+                },
+                label="Auto-Rank Controllability & Kalman Minimal-Realization Spectrum vs Isotropic SIGReg Target",
+            )
 
             def _inspect_callback(env_n: str, sc_id: int, ph: float, pose: float, ok_lic: bool):
                 rgb, bg_pct = render_environment_frame(env_n, int(sc_id), float(ph), float(pose))
@@ -441,6 +562,11 @@ def build_gradio_blocks() -> Any:
                 return rgb, overlay, diag
 
             run_btn.click(
+                fn=_inspect_callback,
+                inputs=[env_choice, scene_slider, phase_slider, pose_slider, license_box],
+                outputs=[raw_img, attn_img, diag_json],
+            )
+            demo.load(
                 fn=_inspect_callback,
                 inputs=[env_choice, scene_slider, phase_slider, pose_slider, license_box],
                 outputs=[raw_img, attn_img, diag_json],
@@ -457,8 +583,15 @@ def build_gradio_blocks() -> Any:
                 tv_std_slider = gr.Slider(0.5, 6.0, value=3.2, step=0.1, label="Noisy-TV Distractor Std (sigma_tv)")
                 null_dim_slider = gr.Slider(4, 20, value=10, step=2, label="Uncontrollable Nullspace Channels (K_null)")
             sim_btn = gr.Button("Train & Sample Auto-Rank Flow + Curiosity Live (~1s)", variant="primary")
-            sim_img = gr.Image(label="Left: Subspace Flow Branches vs Red Det-L2 Midpoint | Right: Curiosity Shooting Away From Noisy TV")
-            sim_json = gr.JSON(label="Live Auto-Rank Telemetry (Marchenko-Pastur SNR Threshold & Rejected Nullspace Energy)")
+            sim_img = gr.Image(
+                value=init_sim_img,
+                label="Left: Subspace Flow Branches vs Red Det-L2 Midpoint | Right: Curiosity Shooting Away From Noisy TV",
+                interactive=False,
+            )
+            sim_json = gr.JSON(
+                value=init_sim_json,
+                label="Live Auto-Rank Telemetry (Marchenko-Pastur SNR Threshold & Rejected Nullspace Energy)",
+            )
 
             sim_btn.click(
                 fn=run_live_autorank_subspace_demo,
@@ -466,14 +599,29 @@ def build_gradio_blocks() -> Any:
                 outputs=[sim_img, sim_json],
             )
 
-        with gr.Tab("3. 5-Seed RTX 3090 Benchmark Results"):
+        with gr.Tab("3. 5-Seed RTX 3090 Visual Gallery & Benchmark Results"):
             res_dropdown = gr.Dropdown(
                 choices=result_files,
                 value=default_res_file,
-                label="Select Verified 5-Seed Benchmark Result Artifact",
+                label="Select Verified 5-Seed Benchmark Result Artifact (Updates Chart, Rollout GIF, & JSON)",
             )
-            res_json = gr.JSON(value=load_all_cached_results(default_res_file), label="5-Seed Benchmark Summary")
-            res_dropdown.change(fn=load_all_cached_results, inputs=[res_dropdown], outputs=[res_json])
+            with gr.Row():
+                res_chart_img = gr.Image(
+                    value=init_chart_path,
+                    label="5-Seed RTX 3090 Benchmark Summary Figure",
+                    interactive=False,
+                    scale=3,
+                )
+                res_gif_panel = gr.HTML(
+                    value=init_gif_html,
+                    label="Closed-Loop Physics Rollout Comparison",
+                )
+            res_json = gr.JSON(value=init_res_json, label="5-Seed Authoritative JSON Telemetry")
+            res_dropdown.change(
+                fn=resolve_benchmark_visual_bundle,
+                inputs=[res_dropdown],
+                outputs=[res_chart_img, res_gif_panel, res_json],
+            )
 
     return demo
 
