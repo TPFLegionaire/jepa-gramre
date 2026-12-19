@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "jepa-gramreg"
-version = "0.8.0"
+version = "0.9.0"
 description = "Controllability-Gramian spectral regularization, directed latent metrics, and cached-plan drift adapters for JEPA world models (drop-in layer for EB-JEPA and LeJEPA)."
 readme = "README.md"
 license = { text = "MIT" }

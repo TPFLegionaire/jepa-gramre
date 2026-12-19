@@ -1,0 +1,374 @@
+{
+  "version": "0.9.0",
+  "backbone": "vit_small_patch14_dinov2.lvd142m",
+  "backbone_license": "Apache-2.0",
+  "device": "NVIDIA GeForce RTX 3090",
+  "elapsed_seconds": 194.6,
+  "seeds": [
+    11,
+    23,
+    37,
+    53,
+    71
+  ],
+  "benchmark_a_lerobot_pusht_image": {
+    "dataset_id": "lerobot/pusht_image",
+    "license": "MIT",
+    "train_episodes": 160,
+    "heldout_test_episodes": 45,
+    "action_dim": 2,
+    "state_dim": 2,
+    "latent_dim": 24,
+    "mean_background_clutter_pixels_pct": 94.3,
+    "seeds": [
+      11,
+      23,
+      37,
+      53,
+      71
+    ],
+    "v09_auto_inferred_ranks_per_seed": [
+      4,
+      2,
+      4,
+      4,
+      4
+    ],
+    "mean_shifted_bg_latent_mpc_action_r2": {
+      "dinov2_avgpool_sigreg": -1.209,
+      "dinov2_avgpool_a2jepa": -0.629,
+      "dinov2_spotlight_sigreg_ablation": 0.956,
+      "lerobot_gramreg_v09": 0.951
+    },
+    "std_shifted_bg_latent_mpc_action_r2": {
+      "dinov2_avgpool_sigreg": 0.037,
+      "dinov2_avgpool_a2jepa": 0.113,
+      "dinov2_spotlight_sigreg_ablation": 0.011,
+      "lerobot_gramreg_v09": 0.005
+    },
+    "per_seed_shifted_bg_latent_mpc_action_r2": {
+      "dinov2_avgpool_sigreg": [
+        -1.195,
+        -1.168,
+        -1.179,
+        -1.263,
+        -1.241
+      ],
+      "dinov2_avgpool_a2jepa": [
+        -0.563,
+        -0.666,
+        -0.833,
+        -0.564,
+        -0.521
+      ],
+      "dinov2_spotlight_sigreg_ablation": [
+        0.947,
+        0.967,
+        0.969,
+        0.941,
+        0.956
+      ],
+      "lerobot_gramreg_v09": [
+        0.951,
+        0.947,
+        0.952,
+        0.945,
+        0.96
+      ]
+    },
+    "mean_shifted_bg_latent_mpc_top1_pct": {
+      "dinov2_avgpool_sigreg": 3.8,
+      "dinov2_avgpool_a2jepa": 5.3,
+      "dinov2_spotlight_sigreg_ablation": 68.4,
+      "lerobot_gramreg_v09": 67.1
+    },
+    "per_seed_shifted_bg_latent_mpc_top1_pct": {
+      "dinov2_avgpool_sigreg": [
+        3.1,
+        3.6,
+        4.2,
+        4.7,
+        3.6
+      ],
+      "dinov2_avgpool_a2jepa": [
+        5.3,
+        3.6,
+        5.3,
+        4.7,
+        7.5
+      ],
+      "dinov2_spotlight_sigreg_ablation": [
+        65.3,
+        73.1,
+        74.4,
+        62.8,
+        66.7
+      ],
+      "lerobot_gramreg_v09": [
+        70.6,
+        59.7,
+        69.2,
+        59.7,
+        76.4
+      ]
+    },
+    "mean_shifted_bg_idm_action_r2": {
+      "dinov2_avgpool_sigreg": -3.104,
+      "dinov2_avgpool_a2jepa": -1.461,
+      "dinov2_spotlight_sigreg_ablation": 0.959,
+      "lerobot_gramreg_v09": 0.964
+    },
+    "mean_heldout_state_probe_r2": {
+      "dinov2_avgpool_sigreg": -0.012,
+      "dinov2_avgpool_a2jepa": 0.311,
+      "dinov2_spotlight_sigreg_ablation": 0.971,
+      "lerobot_gramreg_v09": 0.962
+    },
+    "per_seed_heldout_state_probe_r2": {
+      "dinov2_avgpool_sigreg": [
+        -0.02,
+        0.012,
+        -0.01,
+        -0.015,
+        -0.024
+      ],
+      "dinov2_avgpool_a2jepa": [
+        0.324,
+        0.317,
+        0.299,
+        0.305,
+        0.307
+      ],
+      "dinov2_spotlight_sigreg_ablation": [
+        0.972,
+        0.971,
+        0.972,
+        0.973,
+        0.966
+      ],
+      "lerobot_gramreg_v09": [
+        0.965,
+        0.958,
+        0.963,
+        0.954,
+        0.968
+      ]
+    },
+    "mean_paired_background_nuisance_pct": {
+      "dinov2_avgpool_sigreg": 98.5,
+      "dinov2_avgpool_a2jepa": 84.5,
+      "dinov2_spotlight_sigreg_ablation": 24.3,
+      "lerobot_gramreg_v09": 2.0
+    },
+    "per_seed_paired_background_nuisance_pct": {
+      "dinov2_avgpool_sigreg": [
+        98.2,
+        97.7,
+        100.0,
+        96.7,
+        100.0
+      ],
+      "dinov2_avgpool_a2jepa": [
+        76.3,
+        91.5,
+        85.1,
+        82.3,
+        87.1
+      ],
+      "dinov2_spotlight_sigreg_ablation": [
+        31.1,
+        3.3,
+        3.3,
+        50.2,
+        33.4
+      ],
+      "lerobot_gramreg_v09": [
+        1.6,
+        1.8,
+        1.9,
+        2.9,
+        1.9
+      ]
+    }
+  },
+  "benchmark_b_lerobot_aloha_14dof_insertion": {
+    "dataset_id": "lerobot/aloha_sim_insertion_human_image",
+    "license": "MIT",
+    "train_episodes": 10,
+    "heldout_test_episodes": 4,
+    "action_dim": 14,
+    "state_dim": 14,
+    "latent_dim": 24,
+    "mean_background_clutter_pixels_pct": 66.4,
+    "seeds": [
+      11,
+      23,
+      37,
+      53,
+      71
+    ],
+    "v09_auto_inferred_ranks_per_seed": [
+      17,
+      14,
+      13,
+      16,
+      15
+    ],
+    "mean_shifted_bg_latent_mpc_action_r2": {
+      "dinov2_avgpool_sigreg": -0.633,
+      "dinov2_avgpool_a2jepa": 0.345,
+      "dinov2_spotlight_sigreg_ablation": 0.576,
+      "lerobot_gramreg_v09": 0.505
+    },
+    "std_shifted_bg_latent_mpc_action_r2": {
+      "dinov2_avgpool_sigreg": 0.034,
+      "dinov2_avgpool_a2jepa": 0.044,
+      "dinov2_spotlight_sigreg_ablation": 0.069,
+      "lerobot_gramreg_v09": 0.074
+    },
+    "per_seed_shifted_bg_latent_mpc_action_r2": {
+      "dinov2_avgpool_sigreg": [
+        -0.634,
+        -0.682,
+        -0.643,
+        -0.576,
+        -0.629
+      ],
+      "dinov2_avgpool_a2jepa": [
+        0.316,
+        0.392,
+        0.393,
+        0.28,
+        0.342
+      ],
+      "dinov2_spotlight_sigreg_ablation": [
+        0.468,
+        0.623,
+        0.596,
+        0.662,
+        0.531
+      ],
+      "lerobot_gramreg_v09": [
+        0.606,
+        0.557,
+        0.482,
+        0.495,
+        0.386
+      ]
+    },
+    "mean_shifted_bg_latent_mpc_top1_pct": {
+      "dinov2_avgpool_sigreg": 6.1,
+      "dinov2_avgpool_a2jepa": 16.8,
+      "dinov2_spotlight_sigreg_ablation": 25.4,
+      "lerobot_gramreg_v09": 22.8
+    },
+    "per_seed_shifted_bg_latent_mpc_top1_pct": {
+      "dinov2_avgpool_sigreg": [
+        6.2,
+        5.9,
+        6.2,
+        5.9,
+        5.9
+      ],
+      "dinov2_avgpool_a2jepa": [
+        15.9,
+        18.4,
+        15.6,
+        17.5,
+        16.6
+      ],
+      "dinov2_spotlight_sigreg_ablation": [
+        23.8,
+        20.0,
+        23.8,
+        30.6,
+        29.1
+      ],
+      "lerobot_gramreg_v09": [
+        26.2,
+        21.6,
+        18.8,
+        28.1,
+        19.4
+      ]
+    },
+    "mean_shifted_bg_idm_action_r2": {
+      "dinov2_avgpool_sigreg": -0.024,
+      "dinov2_avgpool_a2jepa": 0.307,
+      "dinov2_spotlight_sigreg_ablation": 0.61,
+      "lerobot_gramreg_v09": 0.547
+    },
+    "mean_heldout_state_probe_r2": {
+      "dinov2_avgpool_sigreg": 0.46,
+      "dinov2_avgpool_a2jepa": 0.443,
+      "dinov2_spotlight_sigreg_ablation": 0.615,
+      "lerobot_gramreg_v09": 0.485
+    },
+    "per_seed_heldout_state_probe_r2": {
+      "dinov2_avgpool_sigreg": [
+        0.452,
+        0.461,
+        0.465,
+        0.46,
+        0.463
+      ],
+      "dinov2_avgpool_a2jepa": [
+        0.434,
+        0.442,
+        0.473,
+        0.467,
+        0.401
+      ],
+      "dinov2_spotlight_sigreg_ablation": [
+        0.591,
+        0.63,
+        0.627,
+        0.61,
+        0.617
+      ],
+      "lerobot_gramreg_v09": [
+        0.528,
+        0.449,
+        0.525,
+        0.462,
+        0.46
+      ]
+    },
+    "mean_paired_background_nuisance_pct": {
+      "dinov2_avgpool_sigreg": 70.7,
+      "dinov2_avgpool_a2jepa": 34.5,
+      "dinov2_spotlight_sigreg_ablation": 9.4,
+      "lerobot_gramreg_v09": 7.6
+    },
+    "per_seed_paired_background_nuisance_pct": {
+      "dinov2_avgpool_sigreg": [
+        67.9,
+        72.6,
+        71.0,
+        71.1,
+        71.1
+      ],
+      "dinov2_avgpool_a2jepa": [
+        34.7,
+        36.7,
+        35.5,
+        29.0,
+        36.5
+      ],
+      "dinov2_spotlight_sigreg_ablation": [
+        10.5,
+        10.0,
+        8.6,
+        10.6,
+        7.4
+      ],
+      "lerobot_gramreg_v09": [
+        7.0,
+        6.9,
+        6.2,
+        8.9,
+        8.8
+      ]
+    }
+  }
+}

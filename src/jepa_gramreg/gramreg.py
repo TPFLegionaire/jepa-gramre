@@ -52,6 +52,7 @@ def balanced_gramreg_loss(
     verify_riccati: bool = False,
     max_riccati_residual: float = 1.0e-4,
     force_cpu_eigh: bool = False,
+    min_var_per_ctrl_dim: float = 0.0,
 ) -> tuple[Tensor, GramRegDiagnostics]:
     """Compute Balanced-GramReg loss in guarded float64, safe for bf16/fp16 and ViT D >> m*H.
 
@@ -131,7 +132,12 @@ def balanced_gramreg_loss(
                 1.0 + float(temper_alpha) * torch.log1p(eigvals_r / l_ref),
                 torch.zeros_like(eigvals_r),
             )
-            w_eig = s_trace * (raw_w / torch.clamp(raw_w.sum(), min=1.0e-8))
+            s_eff = torch.clamp(
+                s_trace,
+                min=max(1.0, float(ctrl_count) * float(min_var_per_ctrl_dim)),
+                max=float(dim) * 4.0,
+            )
+            w_eig = s_eff * (raw_w / torch.clamp(raw_w.sum(), min=1.0e-8))
 
             # Basis-invariant target covariance: Sigma_Gram = U_r diag(w_eig) U_r^T
             sigma_target = (u_r * w_eig.unsqueeze(0)) @ u_r.T
@@ -188,6 +194,7 @@ class BalancedGramReg(nn.Module):
         verify_riccati: bool = False,
         max_riccati_residual: float = 1.0e-4,
         force_cpu_eigh: bool = False,
+        min_var_per_ctrl_dim: float = 0.0,
     ) -> None:
         super().__init__()
         self.horizon = horizon
@@ -200,6 +207,7 @@ class BalancedGramReg(nn.Module):
         self.verify_riccati = verify_riccati
         self.max_riccati_residual = max_riccati_residual
         self.force_cpu_eigh = force_cpu_eigh
+        self.min_var_per_ctrl_dim = float(min_var_per_ctrl_dim)
         self.last_diagnostics: GramRegDiagnostics | None = None
 
     def forward(
@@ -224,6 +232,7 @@ class BalancedGramReg(nn.Module):
             verify_riccati=self.verify_riccati,
             max_riccati_residual=self.max_riccati_residual,
             force_cpu_eigh=self.force_cpu_eigh,
+            min_var_per_ctrl_dim=self.min_var_per_ctrl_dim,
         )
         self.last_diagnostics = diag
         if return_diagnostics:
@@ -280,20 +289,24 @@ class SupplyCoupledBalancedGramReg(nn.Module):
         horizon: int = 6,
         temper_alpha: float = 0.25,
         nullspace_weight: float = 0.40,
+        ctrl_threshold_rel: float = 1.0e-3,
         supply_weight: float = 0.50,
         min_supply_floor: float = 0.35,
         logdet_alpha: float = 4.0,
         decorr_weight: float = 0.15,
         ridge: float = 1.0e-3,
         force_cpu_eigh: bool = False,
+        min_var_per_ctrl_dim: float = 0.0,
     ) -> None:
         super().__init__()
         self.gramreg = BalancedGramReg(
             horizon=horizon,
             temper_alpha=temper_alpha,
             nullspace_weight=nullspace_weight,
+            ctrl_threshold_rel=ctrl_threshold_rel,
             ridge=ridge,
             force_cpu_eigh=force_cpu_eigh,
+            min_var_per_ctrl_dim=min_var_per_ctrl_dim,
         )
         self.supply_weight = float(supply_weight)
         self.min_supply_floor = float(min_supply_floor)

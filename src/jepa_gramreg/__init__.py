@@ -43,6 +43,14 @@ from jepa_gramreg.interfaces import (
     WaypointAdapter,
     WaypointStepResult,
 )
+from jepa_gramreg.lerobot import (
+    LeRobotActionNormalizer,
+    LeRobotGramRegWorldModel,
+    LeRobotTransitionBatch,
+    LeRobotWorldModelOutput,
+    extract_lerobot_transition_batch,
+    resolve_lerobot_image_key,
+)
 from jepa_gramreg.numerics import (
     ActionExcitationDiagnostics,
     RiccatiResult,
@@ -66,7 +74,7 @@ from jepa_gramreg.subspace_flow import (
     infer_controllable_subspace,
 )
 
-__version__ = "0.8.0"
+__version__ = "0.9.0"
 
 __all__ = [
     "__version__",
@@ -89,6 +97,10 @@ __all__ = [
     "GramianMahalanobisMetric",
     "GramianSubspaceFlowPredictor",
     "LeJEPAGramRegLoss",
+    "LeRobotActionNormalizer",
+    "LeRobotGramRegWorldModel",
+    "LeRobotTransitionBatch",
+    "LeRobotWorldModelOutput",
     "LocalChartLQRAtlas",
     "NullspaceGramianAdapter",
     "PretrainedViTGramRegAdapter",
@@ -110,6 +122,7 @@ __all__ = [
     "controllable_supply_coupling_loss",
     "effective_rank",
     "estimate_linear_dynamics_ridge",
+    "extract_lerobot_transition_batch",
     "extract_spatial_patch_tokens",
     "farthest_point_chart_indices",
     "fit_affine_dynamics_ridge",
@@ -117,6 +130,7 @@ __all__ = [
     "infer_controllable_subspace",
     "ledoit_wolf_covariance",
     "require_upstream_license_opt_in",
+    "resolve_lerobot_image_key",
     "safe_symmetric_eigh",
     "solve_discrete_lqr_guarded",
     "temporal_variance_fraction",

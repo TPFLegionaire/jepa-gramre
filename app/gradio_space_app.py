@@ -364,16 +364,16 @@ def build_gradio_blocks() -> Any:
         else ["v05_dinov2_benchmark_results.json"]
     )
     default_res_file = (
-        "v07_gramian_curiosity_results.json"
-        if "v07_gramian_curiosity_results.json" in result_files
-        else result_files[0]
+        "v09_lerobot_benchmark_results.json"
+        if "v09_lerobot_benchmark_results.json" in result_files
+        else ("v07_gramian_curiosity_results.json" if "v07_gramian_curiosity_results.json" in result_files else result_files[0])
     )
 
-    with gr.Blocks(title="jepa-gramreg — Controllability-Gramian JEPA World Model Explorer") as demo:
+    with gr.Blocks(title="jepa-gramreg: Controllability-Gramian JEPA World Model Explorer") as demo:
         gr.Markdown(
-            "## `jepa-gramreg` — Controllability-Gramian JEPA Control, Subspace Flow & Noisy-TV Curiosity\n"
+            "## `jepa-gramreg`: Controllability-Gramian JEPA Control, Subspace Flow, Curiosity & LeRobot\n"
             "Drop-in MIT PyTorch layer for action-conditioned JEPA world models (`eb_jepa`, `lejepa`, `le-wm`, "
-            "`stable-worldmodel`, `LeRobot`), backed by **11 machine-checked Lean 4.36.0 theorems** (`0 sorry`, "
+            "`stable-worldmodel`, Hugging Face `LeRobot`), backed by **11 machine-checked Lean 4.36.0 theorems** (`0 sorry`, "
             "`0` custom axioms). [GitHub Repository](https://github.com/TPFLegionaire/jepa-gramre) · "
             "[Zenodo Paper](https://doi.org/10.5281/zenodo.25316851)"
         )

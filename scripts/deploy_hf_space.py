@@ -80,31 +80,34 @@ sdk_version: {gradio_sdk_ver}
 app_file: app.py
 pinned: false
 license: mit
-short_description: Controllability-Gramian JEPA, Subspace Flow & Curiosity
+short_description: Controllability-Gramian JEPA, Flow, Curiosity & LeRobot
 ---
 
 # `jepa-gramreg` Interactive World-Model Explorer
 
-Interactive companion Space for **[`jepa-gramreg`](https://github.com/TPFLegionaire/jepa-gramre)** (Zenodo DOI: [`10.5281/zenodo.25316851`](https://doi.org/10.5281/zenodo.25316851)):
+Interactive companion Space for **[`jepa-gramreg` (`v0.9.0`)](https://github.com/TPFLegionaire/jepa-gramre)** (Zenodo DOI: [`10.5281/zenodo.25316851`](https://doi.org/10.5281/zenodo.25316851)):
 
 1. **Pretrained Meta `DINOv2-S/14` Spotlight & Auto-Rank Gramian Inspector (`v0.5.0` + `v0.8.0`)**
 2. **Live Auto-Rank `GramianSubspaceFlowPredictor` (`Theorem 9`) & `GramianCuriosityExplorer` (`Theorems 10 & 11`, `subspace_dim=None`)**
-3. **Verified 5-Seed RTX 3090 Benchmark Results Browser**
+3. **Verified 5-Seed RTX 3090 Benchmark Results Browser (including `v0.9.0` Hugging Face `LeRobot` `pusht_image` & 14-DoF Bimanual `ALOHA`)**
 """
         (stage / "README.md").write_text(space_readme, encoding="utf-8")
 
         app_entry = """from __future__ import annotations
 
+import importlib.util
 from pathlib import Path
 import sys
 
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT / "src"))
-sys.path.insert(0, str(ROOT))
 
-from app.gradio_space_app import build_gradio_blocks
+_spec = importlib.util.spec_from_file_location("gradio_space_app", ROOT / "app" / "gradio_space_app.py")
+assert _spec is not None and _spec.loader is not None
+_mod = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(_mod)
 
-demo = build_gradio_blocks()
+demo = _mod.build_gradio_blocks()
 
 if __name__ == "__main__":
     demo.launch()
@@ -138,7 +141,7 @@ if __name__ == "__main__":
             repo_id=repo_id,
             repo_type="space",
             folder_path=str(stage),
-            commit_message="Deploy jepa-gramreg v0.8.0 Auto-Rank Subspace Flow & Curiosity Gradio Space",
+            commit_message="Deploy jepa-gramreg v0.9.0 Auto-Rank, Curiosity & Hugging Face LeRobot Space",
         )
 
     runtime = api.get_space_runtime(repo_id=repo_id)
