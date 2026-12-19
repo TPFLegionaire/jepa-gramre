@@ -8,6 +8,11 @@ from jepa_gramreg.atlas import (
     farthest_point_chart_indices,
     fit_affine_dynamics_ridge,
 )
+from jepa_gramreg.curiosity import (
+    GramianCuriosityDiagnostics,
+    GramianCuriosityExplorer,
+    gramian_curiosity_reward,
+)
 from jepa_gramreg.gramreg import (
     BalancedGramReg,
     GramRegDiagnostics,
@@ -59,7 +64,7 @@ from jepa_gramreg.subspace_flow import (
     align_subspace_procrustes,
 )
 
-__version__ = "0.6.0"
+__version__ = "0.7.0"
 
 __all__ = [
     "__version__",
@@ -77,6 +82,8 @@ __all__ = [
     "EuclideanLatentMetric",
     "GatedResidualPredictor",
     "GramRegDiagnostics",
+    "GramianCuriosityDiagnostics",
+    "GramianCuriosityExplorer",
     "GramianMahalanobisMetric",
     "GramianSubspaceFlowPredictor",
     "LeJEPAGramRegLoss",
@@ -103,6 +110,7 @@ __all__ = [
     "extract_spatial_patch_tokens",
     "farthest_point_chart_indices",
     "fit_affine_dynamics_ridge",
+    "gramian_curiosity_reward",
     "ledoit_wolf_covariance",
     "require_upstream_license_opt_in",
     "safe_symmetric_eigh",

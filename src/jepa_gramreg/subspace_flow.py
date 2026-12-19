@@ -94,6 +94,7 @@ class ProcrustesSubspaceAnchor(nn.Module):
         self.register_buffer("u_basis", init_u)
         self.register_buffer("initialized", torch.tensor(False, dtype=torch.bool))
         self.last_drift_frob: float = 0.0
+        self.last_action_authority: Tensor | None = None
 
     @torch.no_grad()
     def update_from_gramian_basis(self, u_raw_top: Tensor) -> tuple[Tensor, float]:
@@ -142,17 +143,34 @@ class ProcrustesSubspaceAnchor(nn.Module):
 
             a_hat, b_hat, _ = estimate_linear_dynamics_ridge(z0, u_aug, z1, ridge=self.ridge)
             if studentize_innovations:
+                # O(D)-rotationally-invariant innovation precision weighting M = (Cov(resid) + tau^2 I)^{-1/2}:
+                # cancels arbitrary Noisy-TV variance sigma_tv^2 even under dense orthogonal mixing Q in O(D).
                 z0c = z0 - z0.mean(dim=0, keepdim=True)
                 z1c = z1 - z1.mean(dim=0, keepdim=True)
                 uac = u_aug - u_aug.mean(dim=0, keepdim=True)
                 resid = z1c - (z0c @ a_hat.T + uac @ b_hat.T)
-                resid_rms = torch.sqrt(torch.mean(resid ** 2, dim=0) + 1.0e-6)
-                inv_w = 1.0 / torch.clamp(resid_rms, min=0.08)
-                a_norm = torch.diag(inv_w) @ a_hat @ torch.diag(1.0 / inv_w)
-                b_norm = torch.diag(inv_w) @ b_hat
-                _, u_all = compute_gramian_spectrum_fast(a_norm, b_norm, horizon=self.horizon)
+                cov_res = (resid.T @ resid) / float(max(1, resid.shape[0]))
+                evals_r, evecs_r = torch.linalg.eigh(0.5 * (cov_res + cov_res.T))
+                inv_sqrt_ev = 1.0 / torch.sqrt(torch.clamp(evals_r, min=0.08 ** 2))
+                m_prec = (evecs_r * inv_sqrt_ev.unsqueeze(0)) @ evecs_r.T
+                w_raw = torch.zeros((self.ambient_dim, self.ambient_dim), device=z0.device, dtype=torch.float64)
+                cur_ab = b_hat
+                for _ in range(self.horizon):
+                    w_raw = w_raw + (cur_ab @ cur_ab.T)
+                    cur_ab = a_hat @ cur_ab
+                w_snr = m_prec @ w_raw @ m_prec
+                _, u_all = torch.linalg.eigh(0.5 * (w_snr + w_snr.T))
+                b_prim = m_prec @ b_hat[:, : u0.shape[1]]
+                col_auth = torch.linalg.norm(b_prim, dim=0)
+                self.last_action_authority = (
+                    col_auth / torch.clamp(col_auth.max(), min=1.0e-6)
+                ).to(dtype=torch.float32)
             else:
                 _, u_all = compute_gramian_spectrum_fast(a_hat, b_hat, horizon=self.horizon)
+                col_auth = torch.linalg.norm(b_hat[:, : u0.shape[1]], dim=0)
+                self.last_action_authority = (
+                    col_auth / torch.clamp(col_auth.max(), min=1.0e-6)
+                ).to(dtype=torch.float32)
             u_top = u_all[:, -self.subspace_dim :]
         return self.update_from_gramian_basis(u_top.to(dtype=torch.float32))
 

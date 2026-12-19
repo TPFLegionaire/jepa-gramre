@@ -1,0 +1,146 @@
+{
+  "version": "0.7.0",
+  "backbone": "vit_small_patch14_dinov2.lvd142m",
+  "backbone_license": "Apache-2.0",
+  "device": "NVIDIA GeForce RTX 3090",
+  "elapsed_seconds": 366.82,
+  "seeds": [
+    11,
+    23,
+    37,
+    53,
+    71
+  ],
+  "benchmark_a_16d_noisy_tv_exploration": {
+    "seeds": [
+      11,
+      23,
+      37,
+      53,
+      71
+    ],
+    "mean_noisy_tv_trap_pct": {
+      "random_babbling": 3.7,
+      "ambient_curiosity": 70.4,
+      "gramian_curiosity_v07": 33.2
+    },
+    "mean_workspace_coverage_pct": {
+      "random_babbling": 25.0,
+      "ambient_curiosity": 41.1,
+      "gramian_curiosity_v07": 71.1
+    },
+    "mean_downstream_goal_reach_pct": {
+      "random_babbling": 0.0,
+      "ambient_curiosity": 0.0,
+      "gramian_curiosity_v07": 72.8
+    },
+    "std_downstream_goal_reach_pct": {
+      "random_babbling": 0.0,
+      "ambient_curiosity": 0.0,
+      "gramian_curiosity_v07": 37.5
+    },
+    "per_seed_downstream_goal_reach_pct": {
+      "random_babbling": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ambient_curiosity": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "gramian_curiosity_v07": [
+        88.9,
+        100.0,
+        75.0,
+        0.0,
+        100.0
+      ]
+    }
+  },
+  "benchmark_b_dinov2_visual_arena_curiosity": {
+    "seeds": [
+      11,
+      23,
+      37,
+      53,
+      71
+    ],
+    "mean_noisy_tv_addiction_pct": {
+      "random_babbling": 2.9,
+      "ambient_curiosity": 47.2,
+      "gramian_curiosity_v07": 21.1
+    },
+    "mean_arena_coverage_pct": {
+      "random_babbling": 40.6,
+      "ambient_curiosity": 71.1,
+      "gramian_curiosity_v07": 82.2
+    },
+    "mean_heldout_xy_r2": {
+      "random_babbling": 0.97,
+      "ambient_curiosity": 0.951,
+      "gramian_curiosity_v07": 0.973
+    },
+    "mean_downstream_visual_reach_pct": {
+      "random_babbling": 57.5,
+      "ambient_curiosity": 32.5,
+      "gramian_curiosity_v07": 96.2
+    },
+    "std_downstream_visual_reach_pct": {
+      "random_babbling": 23.2,
+      "ambient_curiosity": 28.9,
+      "gramian_curiosity_v07": 5.0
+    },
+    "per_seed_arena_coverage_pct": {
+      "random_babbling": [
+        41.7,
+        41.7,
+        33.3,
+        41.7,
+        44.4
+      ],
+      "ambient_curiosity": [
+        47.2,
+        61.1,
+        94.4,
+        75.0,
+        77.8
+      ],
+      "gramian_curiosity_v07": [
+        83.3,
+        86.1,
+        75.0,
+        83.3,
+        83.3
+      ]
+    },
+    "per_seed_downstream_visual_reach_pct": {
+      "random_babbling": [
+        18.8,
+        43.8,
+        68.8,
+        81.2,
+        75.0
+      ],
+      "ambient_curiosity": [
+        25.0,
+        6.2,
+        56.2,
+        0.0,
+        75.0
+      ],
+      "gramian_curiosity_v07": [
+        93.8,
+        100.0,
+        100.0,
+        87.5,
+        100.0
+      ]
+    }
+  }
+}

@@ -33,3 +33,9 @@ lean_lib «SubspaceFlowStatement» where
 
 @[default_target]
 lean_lib «SubspaceFlowProof» where
+
+@[default_target]
+lean_lib «CuriosityStatement» where
+
+@[default_target]
+lean_lib «CuriosityProof» where

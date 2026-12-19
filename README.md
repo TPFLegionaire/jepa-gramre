@@ -1,11 +1,11 @@
 # jepa-gramreg
 
-Controllability-Gramian spectral regularization, BatchNorm-free supply-demand coupling, multi-chart manifold atlases, Procrustes-anchored subspace conditional flow matching, pretrained ViT micro-adapters, and diagnostic drift triggers for Joint-Embedding Predictive Architecture (JEPA) world models.
+Controllability-Gramian spectral regularization, BatchNorm-free supply-demand coupling, multi-chart manifold atlases, Procrustes-anchored subspace conditional flow matching, Noisy-TV-immune online intrinsic exploration, pretrained ViT micro-adapters, and diagnostic drift triggers for Joint-Embedding Predictive Architecture (JEPA) world models.
 
 [![Zenodo DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25316851.svg)](https://doi.org/10.5281/zenodo.25316851)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Lean 4.36.0](https://img.shields.io/badge/Lean-4.36.0%20(9%20theorems%2C%200%20sorry%2C%200%20custom%20axioms)-blue.svg)](lean/)
-[![Version](https://img.shields.io/badge/Release-v0.6.0-16a34a.svg)](pyproject.toml)
+[![Lean 4.36.0](https://img.shields.io/badge/Lean-4.36.0%20(10%20theorems%2C%200%20sorry%2C%200%20custom%20axioms)-blue.svg)](lean/)
+[![Version](https://img.shields.io/badge/Release-v0.7.0-16a34a.svg)](pyproject.toml)
 
 <p align="center">
   <img src="docs/assets/card1_pixel_rollout_comparison.gif" alt="Closed-loop 64x64 RGB CartPole stabilization under moving visual distractors: Balanced-GramReg keeps the pole upright while isotropic LeJEPA SIGReg drops it" width="840" />
@@ -20,7 +20,7 @@ Controllability-Gramian spectral regularization, BatchNorm-free supply-demand co
 
 Self-supervised world models predict future states in an abstract embedding space rather than reconstructing every camera pixel. To stop the encoder from collapsing every input to the same constant vector, standard libraries add an isotropic variance and covariance penalty (`VICReg` or `SIGReg`) that forces every embedding axis to have equal unit variance ($\Sigma_z \to I_D$).
 
-Equal variance works well for static image classification, but breaks continuous physical control across six distinct failure walls, which `jepa-gramreg` resolves across six modular releases:
+Equal variance works well for static image classification, but breaks continuous physical control across seven distinct failure walls, which `jepa-gramreg` resolves across seven modular releases:
 
 1. **Unstable balance under visual clutter (`v0.1.0` `BalancedGramReg`):** An unstable tilt grows exponentially over $H$ prediction steps, so forcing unit variance forces the encoder to shrink small initial tilt angles exponentially by $|\lambda_{\max}|^{-H}$ while giving background clutter equal variance. `BalancedGramReg` shapes latent covariance toward a floor-anchored, log-tempered **Controllability Gramian** $\Sigma_{\text{Gram}} = U_{\text{ctrl}} \operatorname{diag}(w) U_{\text{ctrl}}^\top$ and quenches uncontrollable distractor nullspaces ($\ker W_H$).
 2. **Dead-end detours and mid-episode disturbances (`v0.2.0` `WaypointAdapter` + `BlockSumRoundTripDriftTrigger`):** Fast `<0.5 ms` action operators get trapped inside U-shaped dead-end walls, while querying a global reachability graph at every step is computationally expensive (e.g., `16 s/move` for 320-rollout CEM on local GPUs). `WaypointAdapter` tracks episode-start topological waypoints at `<0.2 ms` per step and uses identifiable $k$-step action block-sums to re-query the global graph only when an external shove or dynamic obstacle deflects the agent (`90.8%` RGB goal reach at **`5.0x` fewer global planner calls**), with `v0.4.0` component-level diagnosis separating **encoder OOD visual shifts** from **predictor physical force shifts**.
@@ -31,6 +31,11 @@ Equal variance works well for static image classification, but breaks continuous
    - **Zero-inference-overhead `16×16` Patch-ViT micro-adapter:** Replaces spatial `1×1 AvgPool` (capped at `R² = 0.528`, `9.1%` control by the Data Processing Inequality) with a `1×1` token keypoint filter + contrast-invariant `SpatialSoftmaxPool2d` + visible-patch anchoring (`context_weight = 0.50`, `encoder_lr = 2e-6` in `bfloat16`, teacher and token-predictor discarded at test time), reaching **`R² = 0.996`**, **`100.0%` nominal control**, and **`99.4%` OOD shifted-lighting control**.
 5. **Pretrained Meta `DINOv2-S/14` (`Apache-2.0`) on 3D MuJoCo `dm_control` and rigid-body `PushT` (`v0.5.0` `DINOv2ControlAdapter` + spotlight-attended sub-patch value readout):** On real `14×14`-pixel `DINOv2` tokens where `>90%` of camera pixels are moving video distractors and goal images come from unseen background scenes ($A_{\text{goal}} \neq A_{\text{ep}}$), spatial `1×1 AvgPool` blurs thin joints and T-blocks (`Finger XY R² = -0.050`, `PushT Pose R² = -0.023`), while coordinate-only `SpatialSoftmax` loses sub-patch orientation inside `14×14` tiles. `DINOv2ControlAdapter` pairs contrast-invariant keypoint coordinates `(exp_x, exp_y)` with spotlight-attended sub-patch `DINOv2` value vectors and `SupplyCoupledBalancedGramReg`, cutting uncontrollable nuisance variance on 3D MuJoCo `cartpole-balance` from `93.6%` (`SIGReg`) and `80.4%` (`A²-JEPA`) down to **`20.9%`** (`719.4 / 1000` return vs `261.4` `SIGReg`), lifting shifted-background 3D MuJoCo `reacher-easy` goal reach **`5.0x` over `SIGReg`** (`25.0%` vs `5.0%`, `XY R² = 0.483`), and lifting rigid-body `PushT` pose decoding from `R² = -0.023` (`SIGReg`) and `-0.007` (`A²-JEPA`) to **`R² = 0.613`** (`34.1%` vs `23.5%–25.6%` polygon IoU).
 6. **Multimodal symmetric contact bifurcations without ambient-distractor diffusion (`v0.6.0` `GramianSubspaceFlowPredictor` + `ProcrustesSubspaceAnchor`, closing `C04`):** Whenever symmetric contact or dual-docking splits outcomes into `{z_0 + \Delta, z_0 - \Delta}` (such as head-on T-block pushing or symmetric obstacle deflection), deterministic L2 JEPA predictors (`I-JEPA`, `V-JEPA`, `VL-JEPA`) uniquely output the unbranched midpoint $z_0$ (**Theorem 9**) and drive straight into the dead-zone, while full-ambient latent diffusion wastes generative capacity modeling $K_{\text{null}}$ unpredictable background channels. `GramianSubspaceFlowPredictor` anchors the `d`-dimensional controllable basis $U_{\text{ctrl}}$ continuously across SGD steps via orthogonal Procrustes alignment ($R^* = P Q^\top \in O(d)$) and runs `12`-step Heun Rectified Flow Matching strictly inside $U_{\text{ctrl}}$ (`0.00000` generative spread injected into $\ker W_H$), lifting safe bifurcation-corridor reach **`8.0x` over deterministic L2** (`44.8%` vs `5.6%`, cutting collision crashes `5.0x` from `88.0%` to `17.6%`) and lifting `DINOv2-S/14` symmetric Dual-Dock `PushT` coverage **`2.91x` over `v0.5.0` deterministic L2** (`45.1%` vs `15.5%` IoU, cutting bimodal Chamfer error `2.77x` from `0.736` to `0.266`).
+7. **Autonomous Noisy-TV-immune online world-model exploration (`v0.7.0` `GramianCuriosityExplorer` + `gramian_curiosity_reward`, `Theorem 10`):** Online world models that explore by chasing ambient latent prediction error (`ICM`, `RND`, `Plan2Explore` in $\mathbb{R}^D$) get hijacked whenever an uncontrollable background region produces high stochastic or broadcast entropy (**Theorem 10**). `ProcrustesSubspaceAnchor` estimates an $O(D)$-rotationally-invariant Signal-to-Innovation-Noise Gramian $W_{\text{SNR}} = M W_H(\hat{A}, \hat{B}) M$ with $M = (\Sigma_{\text{resid}} + \tau^2 I_D)^{-1/2}$, while `GramianCuriosityExplorer` restricts ensemble Shannon epistemic information gain $\frac{1}{2}\log(1 + \operatorname{Var}_{\text{epist}} / (\hat{\sigma}_{\text{aleatoric}}^2 + 10^{-3}))$ and kinetic-gated Mahalanobis + RBF visitation novelty strictly to $U_{\text{ctrl}}$ (`0` intrinsic reward assigned to $\ker W_H$). Across 5 seeds on a `16D` two-regime Noisy-TV plant, `GramianCuriosityExplorer` cuts Noisy-TV trapping from `70.4%` (`Ambient`) to `33.2%`, lifts workspace coverage from `25.0%` (`Random`) and `41.1%` (`Ambient`) to **`71.1%`**, and lifts zero-shot outer-room goal reaching from **`0.0%` (`Random` and `Ambient`) to `72.8%`**. On real pretrained Meta `DINOv2-S/14` (`140×140` 4-quadrant visual arena with a `21.0x`-entropy broadcast Noisy-TV corner), it cuts TV dwell **`2.24x`** (`21.1%` vs `47.2%`), expands 4-quadrant visual coverage to **`82.2%`**, and reaches **`96.2% ± 5.0%`** zero-shot shifted-background outer-room visual goals vs `32.5% ± 28.9%` (`Ambient`, where TV addiction degrades control below `57.5%` `Random`).
+
+<p align="center">
+  <img src="docs/assets/card11_v07_gramian_curiosity.png" alt="v0.7.0 5-seed RTX 3090 GramianCuriosityExplorer benchmarks: (A) 16D two-regime Noisy-TV plant zero-shot outer-room goal reach, (B) pretrained DINOv2-S/14 4-quadrant visual arena coverage and Noisy-TV steps, and (C) 96.2% shifted-background visual control reach vs 32.5% Ambient Curiosity" width="900" />
+</p>
 
 <p align="center">
   <img src="docs/assets/card10_v06_subspace_flow.png" alt="v0.6.0 5-seed RTX 3090 benchmarks: (A) 16D symmetric bifurcation corridor safe reach vs crash rate, (B) pretrained DINOv2-S/14 symmetric Dual-Dock PushT IoU and bimodal Chamfer error, and (C) all 5 seeds winning over v0.5.0 deterministic L2" width="900" />
@@ -110,9 +115,21 @@ Why not simply run a standard generative diffusion model over the entire embeddi
   <img src="docs/assets/card10_pusht_bifurcation_flow.gif" alt="Symmetric Dual-Dock rigid-body PushT on pretrained DINOv2-S/14: v0.5 Deterministic L2 averages Left and Right docks into the central red dead-zone while v0.6 GramianSubspaceFlow commits cleanly to a dock" width="620" />
 </p>
 
+### 7. Ignoring the flashing television to explore the whole room (`GramianCuriosityExplorer`, `v0.7.0`)
+
+Until now, all our benchmarks assumed someone had already recorded a training dataset of movements for the robot. What happens when a robot drops into an unfamiliar multi-room arena and has to **collect its own training data** by exploring?
+
+Standard curiosity-driven agents reward themselves whenever their world model feels surprised by what happened next. That rule has a famous Achilles' heel called the **Noisy-TV problem**: if one corner of the room has a television switching wildly across channels, the television is `100%` unpredictable, so an ambient-curiosity robot parks itself in front of the television forever (`47.2%` to `70.4%` of all steps spent inside the TV corner), never explores the other rooms where steering dynamics change, and fails when asked to drive to an outer-room goal (`0.0%` reach in our 16D plant and `32.5%` on `DINOv2-S/14`, worse than `57.5%` random motor babbling).
+
+`GramianCuriosityExplorer` asks one physical filter question before rewarding any surprise: *"Did my motor commands cause this axis to move?"* Using an $O(D)$-invariant Signal-to-Noise Controllability Gramian, it projects out the flashing television channels (`0` reward for uncontrollable background surprise) and measures ensemble disagreement and unvisited-state novelty **only** on the `2D` motor-controllable coordinates $U_{\text{ctrl}}$. The robot visits the TV corner once to map its floor coordinates, sees nothing else controllable there, sweeps all four quadrants of the `DINOv2-S/14` arena (`82.2%` coverage), and reaches **`96.2%`** of unseen outer-room visual goals across 5 seeds.
+
+<p align="center">
+  <img src="docs/assets/card11_gramian_curiosity_exploration.gif" alt="Online pixel exploration on pretrained DINOv2-S/14 140x140 visual arena with a Quadrant-III broadcast Noisy-TV corner: Ambient Curiosity gets addicted to the flashing TV corner while v0.7.0 GramianCuriosityExplorer sweeps all four quadrants" width="620" />
+</p>
+
 ## Formal vs. empirical scope
 
-To keep machine-checked algebra separate from non-convex deep-learning experiments, the table below lists what the Lean 4.36.0 kernel proves (`9` theorems, `0 sorry`, `0 native_decide`, `0` custom axioms, `-DwarningAsError=true`; full index in [`lean/declarations.tsv`](lean/declarations.tsv)) versus what PyTorch benchmarks measure.
+To keep machine-checked algebra separate from non-convex deep-learning experiments, the table below lists what the Lean 4.36.0 kernel proves (`10` theorems, `0 sorry`, `0 native_decide`, `0` custom axioms, `-DwarningAsError=true`; full index in [`lean/declarations.tsv`](lean/declarations.tsv)) versus what PyTorch benchmarks measure.
 
 | Claim or property | Verification method | Exact assumptions and scope | Source files |
 | :--- | :--- | :--- | :--- |
@@ -125,12 +142,31 @@ To keep machine-checked algebra separate from non-convex deep-learning experimen
 | **Theorem 7 (`v0.4`):** Whenever uncontrollable background $A$ ($W_H = 0$) has strictly lower refresh cost than controllable state $D$ ($r_A < r_D$, i.e. $\alpha > \beta$ in `arXiv:2612.26987`), every action-blind marginal objective prefers $A$, whereas `Balanced-GramReg` nullspace quenching + IDM strictly reverses the global preference to $D$ whenever $\lambda_{\text{gram}} v^2 + \lambda_{\text{idm}}(\sigma_u^2 - \text{err}_u) > (r_D - r_A)v$. | **Lean 4.36.0 kernel** (`0 sorry`, `0` custom axioms, core `Int`) | Two-factor refresh cost decomposition at matched unit variance $v > 0$. | [`lean/ChenEscapeStatement.lean`](lean/ChenEscapeStatement.lean), [`lean/ChenEscapeProof.lean`](lean/ChenEscapeProof.lean) |
 | **Theorem 8 (`v0.4`):** In $1 + K_{\text{null}}$ latent dimensions ($K_{\text{null}} \ge 1$), isotropic `SIGReg + IDM` (`A²-JEPA`) suffers background-clutter dominance ($K_{\text{null}} \cdot \text{bg\_shift} > \text{ctrl\_signal}$), whereas `Balanced-GramReg` nullspace quenching preserves controllable-signal dominance ($K_{\text{null}} \cdot \varepsilon_{\text{shift}} < \text{ctrl\_signal}$). | **Lean 4.36.0 kernel** (`0 sorry`, `0` custom axioms, core `Int`) | Orthogonal controllable + $K_{\text{null}}$ uncontrollable subspace decomposition under background shift. | [`lean/ChenEscapeProof.lean`](lean/ChenEscapeProof.lean) |
 | **Theorem 9 (`v0.6`):** Across any symmetric contact bifurcation $\{z_0 + \Delta, z_0 - \Delta\}$ ($\Delta \neq 0$), deterministic L2 risk decomposes identically as $2(\hat{z} - z_0)^2 + 2\Delta^2$, uniquely forcing midpoint collapse $\hat{z}^* = z_0$ with positive dead-zone error $2\Delta^2 > 0$, whereas a branch-resolved flow achieves $0$ branch error and restricting Flow Matching to $U_{\text{ctrl}}$ strictly lowers rollout error vs. ambient flow across $K_{\text{null}} > 0$ distractor channels ($\varepsilon_{\text{null}} < v_{\text{null}}$). | **Lean 4.36.0 kernel** (`0 sorry`, `0` custom axioms, core `Int`) | Symmetric two-branch contact split and $d_{\text{ctrl}} + K_{\text{null}}$ subspace error decomposition. | [`lean/SubspaceFlowStatement.lean`](lean/SubspaceFlowStatement.lean), [`lean/SubspaceFlowProof.lean`](lean/SubspaceFlowProof.lean) |
+| **Theorem 10 (`v0.7`):** Under orthogonal decomposition $\mathbb{R}^{1 + K_{\text{null}}} = U_{\text{ctrl}} \oplus \ker W_H$, ambient prediction-error curiosity is strictly hijacked by a zero-learnability Noisy-TV action whenever $K_{\text{null}} \cdot \text{tv\_noise} > \delta_{\text{frontier}}$, whereas Controllability-Gramian-projected curiosity assigns exact `0` reward to $\ker W_H$ (`= 0` at `ctrl_err = 0`) and strictly reverses action selection toward the unvisited controllable frontier ($\delta_{\text{frontier}} > 0$). | **Lean 4.36.0 kernel** (`0 sorry`, `0` custom axioms, core `Int`) | Orthogonal $U_{\text{ctrl}} \oplus \ker W_H$ prediction-residual decomposition with $K_{\text{null}} > 0$. | [`lean/CuriosityStatement.lean`](lean/CuriosityStatement.lean), [`lean/CuriosityProof.lean`](lean/CuriosityProof.lean) |
+| **`GramianCuriosityExplorer` (`v0.7`) autonomous online exploration on 16D Noisy-TV plant & `DINOv2-S/14` visual arena across 5 seeds:** `72.8%` vs `0.0%` (`Random` and `Ambient`) 16D outer-room reach (`33.2%` vs `70.4%` TV trap, `71.1%` vs `25.0%` coverage) and **`96.2% ± 5.0%`** vs `32.5%` `Ambient` / `57.5%` `Random` `DINOv2-S/14` shifted-BG outer-room visual reach (`21.1%` vs `47.2%` TV steps, `XY R² = 0.973`). | **Empirical PyTorch + DINOv2** (RTX 3090, 5 seeds: `11, 23, 37, 53, 71`) | $O(D)$-invariant $W_{\text{SNR}} = M W_H M$, studentized Shannon epistemic ensemble + kinetic-gated Mahalanobis/RBF novelty in $U_{\text{ctrl}}$. | [`benchmarks/v07_gramian_curiosity_benchmarks.py`](benchmarks/v07_gramian_curiosity_benchmarks.py), [`results/v07_gramian_curiosity_results.json`](results/v07_gramian_curiosity_results.json) |
 | **`GramianSubspaceFlowPredictor` (`v0.6`) on 16D bifurcation corridor & `DINOv2-S/14` Dual-Dock `PushT` across 5 seeds:** `44.8%` vs `5.6%` (`8.0x`) safe corridor reach (`17.6%` vs `88.0%` crash, `0.00000` nullspace spread) and `45.1%` vs `15.5%` (`2.91x`) Shapely Dual-Dock `PushT` IoU (`0.266` vs `0.736` Chamfer). | **Empirical PyTorch + DINOv2 + Pymunk** (RTX 3090, 5 seeds: `11, 23, 37, 53, 71`) | `12`-step Heun Rectified Flow ODE inside Procrustes-anchored $U_{\text{ctrl}}$ (`d=2` corridor, `d=5` `PushT`). | [`benchmarks/v06_subspace_flow_benchmarks.py`](benchmarks/v06_subspace_flow_benchmarks.py), [`results/v06_subspace_flow_results.json`](results/v06_subspace_flow_results.json) |
 | **Pretrained Meta `DINOv2-S/14` (`Apache-2.0`) on 3D MuJoCo `dm_control` & `pymunk` `PushT` across 5 seeds (`v0.5`):** `719.4 / 1000` return (`20.9%` nuisance vs `93.6%` `SIGReg` / `80.4%` `A²-JEPA`) on `cartpole-balance`, `25.0%` vs `5.0%` (`5.0x`) shifted-BG reach on `reacher-easy`, and `R² = 0.613` vs `-0.023` (`34.1%` vs `25.6%` IoU) on `PushT`. | **Empirical PyTorch + MuJoCo 4.2 + Pymunk** (RTX 3090, `140x140` RGB, `vit_small_patch14_dinov2.lvd142m`) | Identical downstream `Q = I` LQR (`cartpole`) and Latent MPC/CEM (`reacher`, `PushT`); `C04` symmetric split resolved in `v0.6.0`. | [`benchmarks/v05_dinov2_community_benchmarks.py`](benchmarks/v05_dinov2_community_benchmarks.py), [`results/v05_dinov2_benchmark_results.json`](results/v05_dinov2_benchmark_results.json) |
 | **Nonlinear RGB ConvNet & `16×16` Patch-ViT control across 5 seeds (`11, 23, 37, 53, 71`):** `100.0%` upright RGB Pendulum, `82.3%` upright RGB CartPole, `90.8%` RGB U-Maze drift recovery (`5.0x` fewer graph calls), **`100.0%` (`5/5` seeds) RGB `180-deg` Swing-Up**, and **`100.0%` nominal / `99.4%` OOD lighting `16×16` ViT control (`R² = 0.996`)**. | **Empirical PyTorch** (RTX 3090, `64x64` RGB pairs with moving distractors) | Continuous Adam/AdamW optimization over nonlinear encoders; Lean does not verify non-convex SGD trajectories. | [`benchmarks/`](benchmarks/), [`results/`](results/) |
-| **High-dimension ViT, DINOv2/DINOv3 prefix stripping, Procrustes subspace anchoring, subspace flow, sub-patch value readout, BN-free supply, and security guards:** zero `NaN` backward gradients (`fp32`/`bf16`/MPS), batch-size-invariant log-det supply, affine-lighting invariance, and `weights_only=True` static audit. | **Automated `pytest` suite** (`26/26` unit tests + `autograd.gradcheck`) | `float64` thin-SVD & Orthogonal Procrustes alignment, Lorentzian-damped `eigh`, Ledoit-Wolf shrinkage, `slogdet`, and step-45 DARE residual guard (`<= 1e-4`). | [`src/jepa_gramreg/`](src/jepa_gramreg/), [`tests/`](tests/) |
+| **High-dimension ViT, DINOv2/DINOv3 prefix stripping, Procrustes subspace anchoring, $O(D)$-invariant SNR Gramian, subspace flow, Gramian curiosity, sub-patch value readout, BN-free supply, and security guards:** zero `NaN` backward gradients (`fp32`/`bf16`/MPS), batch-size-invariant log-det supply, affine-lighting invariance, and `weights_only=True` static audit. | **Automated `pytest` suite** (`30/30` unit tests + `autograd.gradcheck`) | `float64` thin-SVD & Orthogonal Procrustes alignment, $O(D)$-invariant $(\Sigma_{\text{resid}} + \tau^2 I)^{-1/2}$ precision weighting, Lorentzian-damped `eigh`, Ledoit-Wolf shrinkage, `slogdet`, and step-45 DARE residual guard (`<= 1e-4`). | [`src/jepa_gramreg/`](src/jepa_gramreg/), [`tests/`](tests/) |
 
 ## Benchmark evidence (5 seeds: `11, 23, 37, 53, 71`)
+
+### v0.7.0: Autonomous Noisy-TV-immune online exploration via `GramianCuriosityExplorer` (`Theorem 10`)
+
+Evaluates online active data collection from scratch (starting from a `96`-transition local warm-up near the Quadrant-III Noisy-TV boundary) followed by identical downstream world-model training and zero-shot outer-room goal reaching across 5 seeds (`11, 23, 37, 53, 71`):
+
+| Online Active Exploration Benchmark (5 seeds: `11, 23, 37, 53, 71`) | Metric | `Random Motor Babbling` | `Ambient Latent Curiosity` (`Noisy-TV Hijacked`) | **`v0.7.0 GramianCuriosityExplorer` ($U_{\text{ctrl}}$)** |
+| :--- | :--- | :---: | :---: | :---: |
+| **A. `16D` Multi-Quadrant Two-Regime Noisy-TV Plant** (`d_ctrl = 2`, `K_null = 14`, `360x` TV variance) | Zero-Shot Outer-Room Goal Reach (`%`) | `0.0% ± 0.0%` | `0.0% ± 0.0%` | **`72.8% ± 37.5%`** (`100.0%` on `2/5` seeds, `75%–100%` on `4/5`) |
+| | Noisy-TV Trap Residency (`%`, lower is better) | `3.7%` (local walk) | `70.4%` (hijacked) | **`33.2%`** (`2.12x` lower than `Ambient`) |
+| | 4-Quadrant Workspace Coverage (`%`) | `25.0%` | `41.1%` | **`71.1%`** (`2.84x` `Random`, `+30.0 pp` over `Ambient`) |
+| **B. Pretrained `DINOv2-S/14` `140×140` Visual Arena + Broadcast Noisy-TV Corner** (`21.0x` token jump) | Zero-Shot Shifted-BG Visual Reach (`%`) | `57.5% ± 23.2%` | `32.5% ± 28.9%` (TV degrades below Random) | **`96.2% ± 5.0%`** (`2.96x` `Ambient`, `5/5` seeds win) |
+| | Per-Seed Visual Reach (`11, 23, 37, 53, 71`) | `[18.8, 43.8, 68.8, 81.2, 75.0]` | `[25.0, 6.2, 56.2, 0.0, 75.0]` | **`[93.8, 100.0, 100.0, 87.5, 100.0]`** (`3/5` at `100.0%`) |
+| | Noisy-TV Addiction Steps (`%`, lower is better) | `2.9%` (local walk) | `47.2%` (addicted) | **`21.1%`** (`2.24x` lower TV dwell) |
+| | 4-Quadrant Visual Arena Coverage (`%`) | `40.6%` | `71.1%` | **`82.2%`** (`2.02x` `Random`) |
+| | Held-Out 4-Quadrant `(x, y)` Probe $R^2$ | `0.970` | `0.951` | **`0.973`** |
+
+---
 
 ### v0.6.0: Closing the `C04` Multimodal Bifurcation Wall via `GramianSubspaceFlowPredictor` (`Theorem 9`)
 
@@ -393,25 +429,50 @@ loss_flow, diag = flow_pred.flow_matching_loss(z_t, a_t, z_next, return_diagnost
 branches = flow_pred.sample_branches(z_t, a_t, num_branches=8, num_steps=12)
 ```
 
+### 6. Autonomous Noisy-TV-immune online exploration inside $U_{\text{ctrl}}$ (`v0.7.0`)
+
+```python
+import torch
+from jepa_gramreg import GramianCuriosityExplorer, gramian_curiosity_reward
+
+# Active online explorer restricted to the d=2 controllable Gramian subspace (0 reward on ker W_H):
+explorer = GramianCuriosityExplorer(latent_dim=16, action_dim=2, subspace_dim=2, num_heads=4)
+opt_exp = torch.optim.AdamW(explorer.parameters(), lr=3.0e-3)
+
+# Update Procrustes-anchored SNR Gramian subspace, bootstrapped ensemble, and visitation memory:
+loss_ens, cur_diag = explorer.observe_and_update(z_t, a_t, z_next, optimizer=opt_exp)
+
+# Coherent multi-step active shooting toward high-epistemic / unvisited controllable regions:
+explore_action = explorer.select_action(z_curr, num_candidates=96, plan_horizon=4)
+
+# Or use the stateless functional prediction-surprise filter directly inside an existing RL / world-model loop:
+r_ctrl, rejected_tv_energy = gramian_curiosity_reward(
+    z_next_pred, z_next, explorer.anchor.u_basis, return_rejected_energy=True
+)
+```
+
 ## Reproducing unit tests, Lean 4 proofs, RTX 3090 benchmarks, and Gradio Space explorer
 
 ```bash
-# 1. Run all 26 Python unit tests (Procrustes subspace anchoring, bimodal SubspaceFlow, DINOv2/v3, bf16, Gradio app)
+# 1. Run all 30 Python unit tests (GramianCuriosity, O(D)-invariant SNR Gramian, SubspaceFlow, DINOv2/v3, bf16, Gradio app)
 pytest -q
 
-# 2. Compile and audit all 9 Lean 4.36.0 theorems (0 sorry, 0 native_decide, 0 custom axioms, -DwarningAsError=true)
+# 2. Compile and audit all 10 Lean 4.36.0 theorems (0 sorry, 0 native_decide, 0 custom axioms, -DwarningAsError=true)
 python scripts/verify_lean_zero_sorry.py
 
-# 3. Reproduce the 5-seed v0.6.0 GramianSubspaceFlow multimodal bifurcation benchmarks & Dual-Dock PushT GIF
+# 3. Reproduce the 5-seed v0.7.0 GramianCuriosityExplorer Noisy-TV online exploration benchmarks & DINOv2 arena GIF
+python benchmarks/v07_gramian_curiosity_benchmarks.py
+
+# 4. Reproduce the 5-seed v0.6.0 GramianSubspaceFlow multimodal bifurcation benchmarks & Dual-Dock PushT GIF
 python benchmarks/v06_subspace_flow_benchmarks.py
 
-# 4. Reproduce the 5-seed v0.5.0 real DINOv2-S/14 community benchmarks (MuJoCo dm_control + pymunk PushT) & rollout GIFs
+# 5. Reproduce the 5-seed v0.5.0 real DINOv2-S/14 community benchmarks (MuJoCo dm_control + pymunk PushT) & rollout GIFs
 python benchmarks/v05_dinov2_community_benchmarks.py
 
-# 5. Launch the interactive Gradio / Hugging Face Space DINOv2 keypoint & Gramian explorer
+# 6. Launch the interactive Gradio / Hugging Face Space DINOv2 keypoint & Gramian explorer
 python app/gradio_space_app.py
 
-# 6. Reproduce earlier Paper #2 Gate probes and 5-seed v0.2 / v0.3 / v0.4 RGB benchmarks + cards
+# 7. Reproduce earlier Paper #2 Gate probes and 5-seed v0.2 / v0.3 / v0.4 RGB benchmarks + cards
 python benchmarks/paper2_gate_probe.py
 python benchmarks/v02_v03_visual_benchmarks.py
 python benchmarks/v04_benchmarks_and_cards.py
@@ -444,10 +505,11 @@ python benchmarks/v04_benchmarks_and_cards.py
 - **Preplay, Round-Trip Check & Drift Diagnosis:** Zihan Jin, Shawn Li, Yuehan Qin, Defu Cao, and Yue Zhao (*Preplay*, 2026, `arXiv:2612.21260`); Huiyuan Tian, Chih-Yung Wen, and Shijian Li (*Round-Trip Check*, 2026, `arXiv:2611.27124`); Belén Gotz and collaborators (*Detection Is Free, Diagnosis Is Not*, NeurIPS 2026 InterpScience Workshop, motivating `DriftDecision` encoder-vs-predictor decomposition); Zheyuan Zhang (*ExpJEPA*, 2026).
 - **Fast-JEPA, Drift-JEPA & community pedagogy:** Yao Zhang et al. (`arXiv:2611.25927`); Yuntian Gao (`arXiv:2606.26217`); Menghao Yin et al. (`arXiv:2612.22331`); `@paradite_` for the 0%-to-100% visual JEPA pipeline taxonomy.
 - **Conditional Flow Matching, Rectified Flow & Orthogonal Procrustes Alignment (`v0.6.0`):** Yaron Lipman, Ricky T. Q. Chen, Heli Ben-Hamu, Maximilian Nickel, and Matt Le (*Flow Matching for Generative Modeling*, ICLR 2023, [`arXiv:2210.02747`](https://arxiv.org/abs/2210.02747)); Xingchao Liu, Chengyue Gong, and Qiang Liu (*Flow Straight and Fast: Learning to Generate and Transfer Data with Rectified Flow*, ICLR 2023, [`arXiv:2209.03003`](https://arxiv.org/abs/2209.03003)); Peter H. Schönemann (*A Generalized Solution of the Orthogonal Procrustes Problem*, Psychometrika 1966).
+- **Intrinsic Curiosity, Noisy-TV Exploration, Epistemic World-Model Disagreement & Coherent MPC (`v0.7.0`):** Deepak Pathak, Pulkit Agrawal, Alexei A. Efros, and Trevor Darrell (*Curiosity-driven Exploration by Self-supervised Prediction* / `ICM`, ICML 2017, [`arXiv:1705.05363`](https://arxiv.org/abs/1705.05363)); Yuri Burda, Harrison Edwards, Amos Storkey, and Oleg Klimov (*Exploration by Random Network Distillation* / `RND` & Noisy-TV formulation, ICLR 2019, [`arXiv:1810.12894`](https://arxiv.org/abs/1810.12894)); Pranav Shyam, Wojciech Jaśkowski, and Faustino Gomez (*Model-Based Active Exploration* / `MAX`, ICML 2019, [`arXiv:1810.12162`](https://arxiv.org/abs/1810.12162)); Ramanan Sekar, Oleh Rybkin, Kostas Daniilidis, Pieter Abbeel, Danijar Hafner, and Deepak Pathak (*Planning to Explore via Self-Supervised World Models* / `Plan2Explore`, ICML 2020, [`arXiv:2005.05960`](https://arxiv.org/abs/2005.05960)); Cristina Pinneri, Shambhuraj Sawant, Sebastian Blaes, Jan Achterhold, Joerg Stueckler, Michal Rolinek, and Georg Martius (*Sample-Efficient Cross-Entropy Method for Real-Time Planning* / `iCEM`, CoRL 2020, [`arXiv:2008.06389`](https://arxiv.org/abs/2008.06389)).
 
 ## Citation
 
-If you use `jepa-gramreg`, `Balanced-GramReg`, `SupplyCoupledBalancedGramReg`, `BlockSumRoundTripDriftTrigger`, `Atlas-GramReg`, or `PretrainedViTGramRegAdapter` in academic or industrial work, cite:
+If you use `jepa-gramreg`, `Balanced-GramReg`, `SupplyCoupledBalancedGramReg`, `BlockSumRoundTripDriftTrigger`, `Atlas-GramReg`, `PretrainedViTGramRegAdapter`, `GramianSubspaceFlowPredictor`, or `GramianCuriosityExplorer` in academic or industrial work, cite:
 
 ```bibtex
 @misc{boissiere2026balancedgramreg,
