@@ -1,7 +1,7 @@
 cff-version: 1.2.0
 message: "If you use jepa-gramreg in your research, please cite the Zenodo paper and software archive below."
 title: "jepa-gramreg: Controllability-Gramian Spectral Regularization and Planner Interfaces for JEPA World Models"
-version: "0.7.0"
+version: "0.8.0"
 doi: "10.5281/zenodo.25316851"
 date-released: "2026-12-19"
 license: "MIT"

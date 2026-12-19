@@ -27,6 +27,7 @@ AUDITED_DECLARATIONS: list[tuple[str, str, str]] = [
     ("Theorem 8 (Multi-D Nullspace Clutter Quench)", "ChenEscapeProof.lean", "theorem8_multidim_nullspace_clutter_suppression_proof"),
     ("Theorem 9 (Gramian Subspace Flow Bifurcation)", "SubspaceFlowProof.lean", "theorem9_gramian_subspace_flow_proof"),
     ("Theorem 10 (Gramian Curiosity Noisy-TV Immunity)", "CuriosityProof.lean", "theorem10_gramian_curiosity_noisy_tv_proof"),
+    ("Theorem 11 (Auto-Rank MP & Ambient Visitation Invariance)", "AutoRankProof.lean", "theorem11_autorank_and_ambient_frame_proof"),
 ]
 
 

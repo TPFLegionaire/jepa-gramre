@@ -168,6 +168,9 @@ def test_gradio_space_app_helpers_separate_controllable_from_nullspace_modes() -
     """
     import importlib.util
     from pathlib import Path
+    import pytest
+
+    pytest.importorskip("PIL")
 
     app_path = Path(__file__).resolve().parents[1] / "app" / "gradio_space_app.py"
     spec = importlib.util.spec_from_file_location("gradio_space_app", app_path)

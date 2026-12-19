@@ -61,10 +61,12 @@ from jepa_gramreg.subspace_flow import (
     GramianSubspaceFlowPredictor,
     ProcrustesSubspaceAnchor,
     SubspaceFlowDiagnostics,
+    SubspaceRankDiagnostics,
     align_subspace_procrustes,
+    infer_controllable_subspace,
 )
 
-__version__ = "0.7.0"
+__version__ = "0.8.0"
 
 __all__ = [
     "__version__",
@@ -94,6 +96,7 @@ __all__ = [
     "RiccatiResult",
     "SpatialSoftmaxPool2d",
     "SubspaceFlowDiagnostics",
+    "SubspaceRankDiagnostics",
     "SupplyCoupledBalancedGramReg",
     "SupplyCoupledDiagnostics",
     "WaypointAdapter",
@@ -111,6 +114,7 @@ __all__ = [
     "farthest_point_chart_indices",
     "fit_affine_dynamics_ridge",
     "gramian_curiosity_reward",
+    "infer_controllable_subspace",
     "ledoit_wolf_covariance",
     "require_upstream_license_opt_in",
     "safe_symmetric_eigh",

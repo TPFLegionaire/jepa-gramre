@@ -39,3 +39,9 @@ lean_lib «CuriosityStatement» where
 
 @[default_target]
 lean_lib «CuriosityProof» where
+
+@[default_target]
+lean_lib «AutoRankStatement» where
+
+@[default_target]
+lean_lib «AutoRankProof» where

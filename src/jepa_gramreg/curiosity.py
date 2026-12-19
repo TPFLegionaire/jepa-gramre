@@ -1,10 +1,11 @@
-"""Gramian Curiosity (`v0.7.0`): Noisy-TV-immune intrinsic motivation and online active exploration
-for JEPA world models via Controllability-Gramian subspace projection (Lean 4.36.0 Theorem 10).
+"""Gramian Curiosity (`v0.7.0` + `v0.8.0` Auto-Rank & Ambient-Frame Hardening): Noisy-TV-immune
+intrinsic motivation and online active exploration for JEPA world models via Controllability-Gramian
+subspace projection (Lean 4.36.0 Theorems 10 & 11).
 
 Projects ensemble epistemic disagreement (`Var_k[f_k(s_t, a_t)]`), linear elliptical leverage, and
 kernel state-visitation novelty strictly onto the Procrustes-anchored Controllability-Gramian basis
-`U_ctrl`, assigning zero intrinsic reward to uncontrollable high-entropy "Noisy-TV" background
-distractors (`ker W_H`).
+`U_ctrl` (explicit or automatically rank-inferred via `subspace_dim=None`), while storing historical
+visitations in raw ambient coordinates so online `U_ctrl` basis updates re-project without drift.
 """
 
 from __future__ import annotations
@@ -13,6 +14,7 @@ from dataclasses import dataclass
 
 import torch
 import torch.nn as nn
+import torch.nn.functional as F
 from torch import Tensor
 
 from jepa_gramreg.numerics import no_tf32_float64_context
@@ -62,21 +64,18 @@ def gramian_curiosity_reward(
 class GramianCuriosityExplorer(nn.Module):
     """Active online JEPA world-model explorer operating strictly inside `U_ctrl`.
 
-    Combines two Noisy-TV-immune intrinsic exploration signals inside `s_t = U_ctrl^T z_t`:
-      1. Bootstrapped ensemble epistemic disagreement across `K` subspace transition heads
-         `f_k(s_t, a_t) -> delta_s` (`0` parameters on `ker W_H`, preventing finite-sample
-         ensemble variance leakage from high-entropy background distractors).
-      2. Non-periodic elliptical + RBF kernel state-visitation novelty inside `U_ctrl`, driving
-         temporally coherent (`iCEM`-style) multi-step active shooting toward unvisited controllable
-         workspace regions.
+    Supports explicit `subspace_dim: int` or automatic `subspace_dim=None` rank inference from the
+    Marchenko-Pastur SNR-Gramian (Theorem 11). Stores visited states in raw ambient space and
+    lazily re-projects whenever `anchor.u_basis` rotates online.
     """
 
     def __init__(
         self,
         latent_dim: int,
         action_dim: int,
-        subspace_dim: int,
+        subspace_dim: int | None = None,
         *,
+        max_subspace_dim: int | None = None,
         num_heads: int = 4,
         hidden_dim: int = 64,
         epistemic_weight: float = 1.0,
@@ -94,7 +93,6 @@ class GramianCuriosityExplorer(nn.Module):
             raise ValueError(f"num_heads={num_heads} must be >= 2 to measure epistemic disagreement.")
         self.latent_dim = int(latent_dim)
         self.action_dim = int(action_dim)
-        self.subspace_dim = int(subspace_dim)
         self.num_heads = int(num_heads)
         self.epistemic_weight = float(epistemic_weight)
         self.novelty_weight = float(novelty_weight)
@@ -103,15 +101,27 @@ class GramianCuriosityExplorer(nn.Module):
         self.memory_capacity = int(memory_capacity)
         self.kernel_bandwidth = float(kernel_bandwidth)
 
+        cap_default = (
+            None
+            if subspace_dim is not None
+            else (
+                max_subspace_dim
+                if max_subspace_dim is not None
+                else min(self.latent_dim, max(8, 2 * self.action_dim + 2))
+            )
+        )
         self.anchor = ProcrustesSubspaceAnchor(
             ambient_dim=self.latent_dim,
-            subspace_dim=self.subspace_dim,
+            subspace_dim=subspace_dim,
+            max_subspace_dim=cap_default,
             horizon=horizon,
             ema_momentum=ema_momentum,
             ridge=ridge,
         )
+        self._cap_dim = self.anchor.max_subspace_dim
+        self._max_feat_dim = self._cap_dim + 1
 
-        in_dim = self.subspace_dim + self.action_dim
+        in_dim = self._cap_dim + self.action_dim
         self.heads = nn.ModuleList(
             [
                 nn.Sequential(
@@ -119,60 +129,75 @@ class GramianCuriosityExplorer(nn.Module):
                     nn.SiLU(),
                     nn.Linear(hidden_dim, hidden_dim),
                     nn.SiLU(),
-                    nn.Linear(hidden_dim, self.subspace_dim),
+                    nn.Linear(hidden_dim, self._cap_dim),
                 )
                 for _ in range(self.num_heads)
             ]
         )
-        # Heteroscedastic aleatoric variance head in U_ctrl: predicts per-axis squared residual (mean_pred - delta_s)^2
-        # so prospective scoring computes Shannon mutual information 0.5 * log(1 + Var_epist / (Var_aleatoric + tau^2)),
-        # preventing high-noise action buttons or residual Noisy-TV leakage from inflating ensemble disagreement.
         self.aleatoric_head = nn.Sequential(
             nn.Linear(in_dim, hidden_dim),
             nn.SiLU(),
-            nn.Linear(hidden_dim, self.subspace_dim),
+            nn.Linear(hidden_dim, self._cap_dim),
             nn.Softplus(),
         )
 
-        # Non-periodic affine elliptical feature [s_norm, 1.0] (dim = d + 1) + ring buffer of raw s_sub points
-        self.feat_dim = self.subspace_dim + 1
-        self.register_buffer("s_mean", torch.zeros(1, self.subspace_dim, dtype=torch.float32))
-        self.register_buffer("s_std", torch.ones(1, self.subspace_dim, dtype=torch.float32))
+        self.register_buffer("s_mean", torch.zeros(1, self._cap_dim, dtype=torch.float32))
+        self.register_buffer("s_std", torch.ones(1, self._cap_dim, dtype=torch.float32))
         self.register_buffer("stats_initialized", torch.tensor(False, dtype=torch.bool))
         self.register_buffer(
             "visitation_gram",
-            self.novelty_prior_ridge * torch.eye(self.feat_dim, dtype=torch.float64),
+            self.novelty_prior_ridge * torch.eye(self._max_feat_dim, dtype=torch.float64),
         )
         self.register_buffer(
             "visitation_inv",
-            torch.eye(self.feat_dim, dtype=torch.float32) / float(self.novelty_prior_ridge + 0.08),
+            torch.eye(self._max_feat_dim, dtype=torch.float32) / float(self.novelty_prior_ridge + 0.08),
         )
         self.register_buffer("visitation_samples", torch.tensor(0.0, dtype=torch.float64))
-        self.register_buffer("visited_ring", torch.zeros(self.memory_capacity, self.subspace_dim, dtype=torch.float32))
+        # Ambient-frame visitation ring (Theorem 11 Part 3): stores raw ambient z_t [M, D] so online
+        # updates to anchor.u_basis never mix stale pre-rotation subspace coordinates with new queries.
+        self.register_buffer(
+            "visited_ambient_ring",
+            torch.zeros(self.memory_capacity, self.latent_dim, dtype=torch.float32),
+        )
         self.register_buffer("visited_count", torch.tensor(0, dtype=torch.long))
         self.register_buffer("visited_ptr", torch.tensor(0, dtype=torch.long))
         self._cached_n_vis: int = 0
+        self._synced_basis_version: int = -1
+
+    @property
+    def subspace_dim(self) -> int:
+        return self.anchor.subspace_dim
+
+    @property
+    def feat_dim(self) -> int:
+        return self.subspace_dim + 1
+
+    def _pad_to_cap(self, x: Tensor) -> Tensor:
+        rem = self._cap_dim - x.shape[-1]
+        return x if rem == 0 else F.pad(x, (0, rem))
 
     @torch.no_grad()
     def reset_visitation_memory(self) -> None:
         """Reset controllable elliptical & kernel visitation memory back to the unvisited prior."""
         self.visitation_gram.copy_(
             self.novelty_prior_ridge
-            * torch.eye(self.feat_dim, device=self.visitation_gram.device, dtype=torch.float64)
+            * torch.eye(self._max_feat_dim, device=self.visitation_gram.device, dtype=torch.float64)
         )
         self.visitation_inv.copy_(
-            torch.eye(self.feat_dim, device=self.visitation_inv.device, dtype=torch.float32)
+            torch.eye(self._max_feat_dim, device=self.visitation_inv.device, dtype=torch.float32)
             / float(self.novelty_prior_ridge + 0.08)
         )
         self.visitation_samples.zero_()
-        self.visited_ring.zero_()
+        self.visited_ambient_ring.zero_()
         self.visited_count.zero_()
         self.visited_ptr.zero_()
         self._cached_n_vis = 0
+        self._synced_basis_version = self.anchor.basis_version
 
     def _normalize_subspace(self, s_sub: Tensor) -> Tensor:
-        mu = self.s_mean.to(device=s_sub.device, dtype=torch.float32)
-        sd = self.s_std.to(device=s_sub.device, dtype=torch.float32)
+        d_cur = self.subspace_dim
+        mu = self.s_mean[:, :d_cur].to(device=s_sub.device, dtype=torch.float32)
+        sd = self.s_std[:, :d_cur].to(device=s_sub.device, dtype=torch.float32)
         return (s_sub.to(dtype=torch.float32) - mu) / torch.clamp(sd, min=1.0e-3)
 
     def _affine_features(self, s_sub: Tensor) -> Tensor:
@@ -181,21 +206,62 @@ class GramianCuriosityExplorer(nn.Module):
         return torch.cat([sn, ones], dim=-1)
 
     @torch.no_grad()
+    def reproject_visitation_memory(self) -> None:
+        """Rebuild `s_mean`, `s_std`, and `visitation_inv` in the current `anchor.u_basis` frame."""
+        d_cur = self.subspace_dim
+        fd = self.feat_dim
+        n_vis = self._cached_n_vis
+        dev = self.visitation_gram.device
+        if n_vis == 0:
+            self.visitation_gram[:fd, :fd].copy_(
+                self.novelty_prior_ridge * torch.eye(fd, device=dev, dtype=torch.float64)
+            )
+            self.visitation_inv[:fd, :fd].copy_(
+                torch.eye(fd, device=dev, dtype=torch.float32) / float(self.novelty_prior_ridge + 0.08)
+            )
+            self._synced_basis_version = self.anchor.basis_version
+            return
+
+        s_hist = self.anchor.project(self.visited_ambient_ring[:n_vis])  # [n_vis, d_cur]
+        if n_vis >= 2:
+            self.s_mean[:, :d_cur].copy_(s_hist.mean(dim=0, keepdim=True))
+            self.s_std[:, :d_cur].copy_(torch.clamp(s_hist.std(dim=0, unbiased=False, keepdim=True), min=1.0e-2))
+            self.stats_initialized.fill_(True)
+
+        with no_tf32_float64_context():
+            phi = self._affine_features(s_hist).to(dtype=torch.float64)  # [n_vis, fd]
+            prior = self.novelty_prior_ridge * torch.eye(fd, device=dev, dtype=torch.float64)
+            gram_cur = prior + (phi.T @ phi)
+            self.visitation_gram[:fd, :fd].copy_(gram_cur)
+            self.visitation_samples.fill_(float(n_vis))
+            g_avg = (gram_cur / float(max(1, n_vis))) + (0.08 * torch.eye(fd, device=dev, dtype=torch.float64))
+            self.visitation_inv[:fd, :fd].copy_(torch.linalg.inv(g_avg).to(dtype=torch.float32))
+        self._synced_basis_version = self.anchor.basis_version
+
+    def _ensure_basis_synced(self) -> None:
+        if self._synced_basis_version != self.anchor.basis_version:
+            self.reproject_visitation_memory()
+
+    @torch.no_grad()
     def subspace_elliptical_novelty(self, s_sub: Tensor) -> Tensor:
         """Evaluate sample-rate-normalized elliptical Mahalanobis leverage + local RBF density novelty `[...,]`."""
+        self._ensure_basis_synced()
+        d_cur = self.subspace_dim
+        fd = self.feat_dim
         orig_shape = s_sub.shape[:-1]
-        s_flat = s_sub.reshape(-1, self.subspace_dim).to(dtype=torch.float32)
+        s_flat = s_sub.reshape(-1, d_cur).to(dtype=torch.float32)
         phi = self._affine_features(s_flat)  # [N, d+1]
-        g_inv = self.visitation_inv.to(device=phi.device, dtype=torch.float32)
-        ellip = ((phi @ g_inv) * phi).sum(dim=-1) / float(self.feat_dim)
+        g_inv = self.visitation_inv[:fd, :fd].to(device=phi.device, dtype=torch.float32)
+        ellip = ((phi @ g_inv) * phi).sum(dim=-1) / float(fd)
 
         n_vis = self._cached_n_vis
         if n_vis == 0:
             kde_nov = torch.ones_like(ellip)
         else:
-            mem = self._normalize_subspace(self.visited_ring[:n_vis].to(device=s_flat.device))  # [M_v, d]
+            mem_s = self.anchor.project(self.visited_ambient_ring[:n_vis].to(device=s_flat.device))
+            mem = self._normalize_subspace(mem_s)  # [M_v, d]
             q_n = self._normalize_subspace(s_flat)  # [N, d]
-            d2 = torch.cdist(q_n, mem, p=2.0).pow(2) / float(self.subspace_dim)  # [N, M_v]
+            d2 = torch.cdist(q_n, mem, p=2.0).pow(2) / float(d_cur)  # [N, M_v]
             k_sim = torch.exp(-d2 / (2.0 * (self.kernel_bandwidth ** 2)))
             top_k = min(8, n_vis)
             local_density = torch.topk(k_sim, k=top_k, dim=-1, largest=True).values.mean(dim=-1)
@@ -204,35 +270,50 @@ class GramianCuriosityExplorer(nn.Module):
         return (0.35 * ellip + kde_nov).reshape(orig_shape)
 
     @torch.no_grad()
-    def _record_visitation(self, s_sub: Tensor) -> None:
-        s_flat = s_sub.reshape(-1, self.subspace_dim).detach().to(dtype=torch.float32)
+    def _record_visitation(self, z_or_s: Tensor) -> None:
+        """Record visited points in raw ambient coordinates (accepts `[..., D]` ambient or `[..., d]` subspace)."""
+        self._ensure_basis_synced()
+        d_cur = self.subspace_dim
+        fd = self.feat_dim
+        last_d = int(z_or_s.shape[-1])
+        if last_d == self.latent_dim:
+            z_flat = z_or_s.reshape(-1, self.latent_dim).detach().to(dtype=torch.float32)
+            s_flat = self.anchor.project(z_flat)
+        elif last_d == d_cur:
+            s_flat = z_or_s.reshape(-1, d_cur).detach().to(dtype=torch.float32)
+            z_flat = self.anchor.lift(s_flat)
+        else:
+            raise ValueError(
+                f"Expected ambient dim {self.latent_dim} or subspace dim {d_cur}, got {last_d}."
+            )
+
         with no_tf32_float64_context():
             phi = self._affine_features(s_flat).to(dtype=torch.float64)
-            self.visitation_gram.add_(phi.T @ phi)
+            self.visitation_gram[:fd, :fd].add_(phi.T @ phi)
             self.visitation_samples.add_(float(s_flat.shape[0]))
             denom_n = max(1.0, float(self.visitation_samples.item()))
-            g_avg = (self.visitation_gram / denom_n) + (
-                0.08 * torch.eye(self.feat_dim, device=self.visitation_gram.device, dtype=torch.float64)
+            g_avg = (self.visitation_gram[:fd, :fd] / denom_n) + (
+                0.08 * torch.eye(fd, device=self.visitation_gram.device, dtype=torch.float64)
             )
-            self.visitation_inv.copy_(torch.linalg.inv(g_avg).to(dtype=torch.float32))
+            self.visitation_inv[:fd, :fd].copy_(torch.linalg.inv(g_avg).to(dtype=torch.float32))
 
         cap = self.memory_capacity
         cur_cnt = self._cached_n_vis
         max_chunk = cap if cur_cnt < cap else max(64, cap // 4)
-        if s_flat.shape[0] > max_chunk:
-            stride = max(1, s_flat.shape[0] // max_chunk)
-            pts = s_flat[::stride][:max_chunk]
+        if z_flat.shape[0] > max_chunk:
+            stride = max(1, z_flat.shape[0] // max_chunk)
+            pts = z_flat[::stride][:max_chunk]
         else:
-            pts = s_flat
+            pts = z_flat
         n_add = int(pts.shape[0])
         ptr = int(self.visited_ptr.item())
         if ptr + n_add <= cap:
-            self.visited_ring[ptr : ptr + n_add].copy_(pts.to(device=self.visited_ring.device))
+            self.visited_ambient_ring[ptr : ptr + n_add].copy_(pts.to(device=self.visited_ambient_ring.device))
         else:
             first = cap - ptr
-            self.visited_ring[ptr:cap].copy_(pts[:first].to(device=self.visited_ring.device))
+            self.visited_ambient_ring[ptr:cap].copy_(pts[:first].to(device=self.visited_ambient_ring.device))
             rem = n_add - first
-            self.visited_ring[:rem].copy_(pts[first : first + rem].to(device=self.visited_ring.device))
+            self.visited_ambient_ring[:rem].copy_(pts[first : first + rem].to(device=self.visited_ambient_ring.device))
         self.visited_ptr.fill_((ptr + n_add) % cap)
         new_cnt = min(cap, cur_cnt + n_add)
         self.visited_count.fill_(new_cnt)
@@ -240,8 +321,10 @@ class GramianCuriosityExplorer(nn.Module):
 
     def _ensemble_predict_delta(self, s_t: Tensor, a_t: Tensor) -> Tensor:
         """Predict `[K, B, d]` controllable increments across all `K` ensemble heads."""
-        inp = torch.cat([self._normalize_subspace(s_t), a_t.to(dtype=torch.float32)], dim=-1)
-        preds = [head(inp) for head in self.heads]
+        d_cur = self.subspace_dim
+        s_norm_pad = self._pad_to_cap(self._normalize_subspace(s_t))
+        inp = torch.cat([s_norm_pad, a_t.to(dtype=torch.float32)], dim=-1)
+        preds = [head(inp)[:, :d_cur] for head in self.heads]
         return torch.stack(preds, dim=0)
 
     def _epistemic_information_gain(self, s_t: Tensor, a_t: Tensor, preds_k: Tensor) -> Tensor:
@@ -249,8 +332,10 @@ class GramianCuriosityExplorer(nn.Module):
         epist_var = preds_k.var(dim=0, unbiased=False)  # [B, d]
         if not self.aleatoric_studentization:
             return epist_var.sum(dim=-1)
-        inp = torch.cat([self._normalize_subspace(s_t), a_t.to(dtype=torch.float32)], dim=-1)
-        aleatoric_var = self.aleatoric_head(inp)  # [B, d] >= 0
+        d_cur = self.subspace_dim
+        s_norm_pad = self._pad_to_cap(self._normalize_subspace(s_t))
+        inp = torch.cat([s_norm_pad, a_t.to(dtype=torch.float32)], dim=-1)
+        aleatoric_var = self.aleatoric_head(inp)[:, :d_cur]  # [B, d] >= 0
         info_gain = 0.5 * torch.log1p(epist_var / (aleatoric_var + 1.0e-3))
         return info_gain.sum(dim=-1)
 
@@ -275,7 +360,9 @@ class GramianCuriosityExplorer(nn.Module):
                 z_next.detach(),
                 include_bilinear_actions=include_bilinear_actions,
             )
+            self._ensure_basis_synced()
 
+        d_cur = self.subspace_dim
         with torch.amp.autocast(device_type=z_t.device.type, enabled=False):
             z0 = z_t.to(dtype=torch.float32).detach()
             z1 = z_next.to(dtype=torch.float32).detach()
@@ -289,12 +376,12 @@ class GramianCuriosityExplorer(nn.Module):
                 b_mu = s0.mean(dim=0, keepdim=True)
                 b_sd = torch.clamp(s0.std(dim=0, unbiased=False, keepdim=True), min=1.0e-2)
                 if not bool(self.stats_initialized.item()):
-                    self.s_mean.copy_(b_mu)
-                    self.s_std.copy_(b_sd)
+                    self.s_mean[:, :d_cur].copy_(b_mu)
+                    self.s_std[:, :d_cur].copy_(b_sd)
                     self.stats_initialized.fill_(True)
                 else:
-                    self.s_mean.lerp_(b_mu, 0.15)
-                    self.s_std.lerp_(b_sd, 0.15)
+                    self.s_mean[:, :d_cur].lerp_(b_mu, 0.15)
+                    self.s_std[:, :d_cur].lerp_(b_sd, 0.15)
 
             preds_k = self._ensemble_predict_delta(s0, u0)  # [K, B, d]
             bsz = z0.shape[0]
@@ -307,10 +394,10 @@ class GramianCuriosityExplorer(nn.Module):
                 masks = torch.ones((self.num_heads, bsz, 1), device=z0.device, dtype=torch.float32)
 
             sq_err = (preds_k - target_delta.unsqueeze(0)) ** 2  # [K, B, d]
-            ens_loss = (masks * sq_err).sum() / torch.clamp(masks.sum() * float(self.subspace_dim), min=1.0)
-            inp_al = torch.cat([self._normalize_subspace(s0), u0], dim=-1)
-            mean_sq_err = ((preds_k.mean(dim=0).detach() - target_delta) ** 2)
-            aleatoric_loss = torch.mean((self.aleatoric_head(inp_al) - mean_sq_err) ** 2)
+            ens_loss = (masks * sq_err).sum() / torch.clamp(masks.sum() * float(d_cur), min=1.0)
+            inp_al = torch.cat([self._pad_to_cap(self._normalize_subspace(s0)), u0], dim=-1)
+            mean_sq_err = (preds_k.mean(dim=0).detach() - target_delta) ** 2
+            aleatoric_loss = torch.mean((self.aleatoric_head(inp_al)[:, :d_cur] - mean_sq_err) ** 2)
             loss = ens_loss + 0.5 * aleatoric_loss
 
             if optimizer is not None:
@@ -328,8 +415,8 @@ class GramianCuriosityExplorer(nn.Module):
                 nov = self.subspace_elliptical_novelty(s1)
                 total_intr = self.epistemic_weight * (ctrl_surp + epist) + self.novelty_weight * nov
                 if record_visitation:
-                    self._record_visitation(s0)
-                    self._record_visitation(s1)
+                    self._record_visitation(z0)
+                    self._record_visitation(z1)
 
         diag = GramianCuriosityDiagnostics(
             ensemble_loss=float(loss.detach().item()),
@@ -338,7 +425,7 @@ class GramianCuriosityExplorer(nn.Module):
             mean_elliptical_novelty=float(nov.mean().item()),
             nullspace_energy_rejected=float(rej_null.mean().item()),
             procrustes_drift_frob=self.anchor.last_drift_frob,
-            subspace_dim=self.subspace_dim,
+            subspace_dim=d_cur,
             ambient_dim=self.latent_dim,
         )
         return loss, diag
@@ -362,6 +449,8 @@ class GramianCuriosityExplorer(nn.Module):
     @torch.no_grad()
     def score_candidate_actions(self, z_t: Tensor, candidate_actions: Tensor) -> Tensor:
         """Score prospective candidate actions `[B, M, m]` or multi-step plans `[B, M, H, m]` -> `[B, M]`."""
+        self._ensure_basis_synced()
+        d_cur = self.subspace_dim
         with torch.amp.autocast(device_type=z_t.device.type, enabled=False):
             z0 = z_t.to(dtype=torch.float32)
             s_cur = self.anchor.project(z0)  # [B, d]
@@ -375,16 +464,15 @@ class GramianCuriosityExplorer(nn.Module):
                 )
 
             bsz, m_cand, h_steps, act_d = plans.shape
-            s_roll = s_cur.unsqueeze(1).expand(bsz, m_cand, self.subspace_dim).reshape(bsz * m_cand, self.subspace_dim)
+            s_roll = s_cur.unsqueeze(1).expand(bsz, m_cand, d_cur).reshape(bsz * m_cand, d_cur)
             total_score = torch.zeros(bsz * m_cand, device=z0.device, dtype=torch.float32)
 
-            sd = torch.clamp(self.s_std.to(device=z0.device, dtype=torch.float32), min=1.0e-3)
+            sd = torch.clamp(self.s_std[:, :d_cur].to(device=z0.device, dtype=torch.float32), min=1.0e-3)
             for h_i in range(h_steps):
                 a_step = plans[:, :, h_i, :].reshape(bsz * m_cand, act_d)
                 preds_k = self._ensemble_predict_delta(s_roll, a_step)  # [K, B*M, d]
                 epist_ig = self._epistemic_information_gain(s_roll, a_step, preds_k)
                 mean_delta = preds_k.mean(dim=0)
-                # Kinetic displacement gate prevents farming static state novelty via zero-motion brake actions
                 kin_gate = torch.tanh(2.5 * torch.linalg.norm(mean_delta / sd, dim=-1))
                 s_roll = s_roll + mean_delta
                 nov = kin_gate * self.subspace_elliptical_novelty(s_roll)
@@ -409,7 +497,6 @@ class GramianCuriosityExplorer(nn.Module):
         half = max(1, num_candidates // 2)
         rem = num_candidates - half
 
-        # Half persistent directional actions [u, u, ...] + half smooth AR(1) trajectories (iCEM-style)
         u_const = float(action_low) + span * torch.rand(
             (bsz, half, 1, self.action_dim),
             generator=generator,

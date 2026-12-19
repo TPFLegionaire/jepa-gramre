@@ -7,3 +7,4 @@ Theorem 7 (Persistent-Background Escape)	ChenEscapeProof.lean	theorem7_persisten
 Theorem 8 (Multi-D Nullspace Clutter Quench)	ChenEscapeProof.lean	theorem8_multidim_nullspace_clutter_suppression_proof	propext,Quot.sound
 Theorem 9 (Gramian Subspace Flow Bifurcation)	SubspaceFlowProof.lean	theorem9_gramian_subspace_flow_proof	propext,Quot.sound
 Theorem 10 (Gramian Curiosity Noisy-TV Immunity)	CuriosityProof.lean	theorem10_gramian_curiosity_noisy_tv_proof	propext,Quot.sound
+Theorem 11 (Auto-Rank MP & Ambient Visitation Invariance)	AutoRankProof.lean	theorem11_autorank_and_ambient_frame_proof	propext,Quot.sound

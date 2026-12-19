@@ -1,0 +1,156 @@
+"""Idempotent Hugging Face Space deployment script for `jepa-gramreg`.
+
+Reads `HF_TOKEN` from the environment or parent workspace `.env` (never logs or commits tokens),
+queries PyPI for a valid stable `gradio` `sdk_version`, stages a clean CPU-safe Space bundle in a
+temporary directory (`app.py`, `requirements.txt`, `src/jepa_gramreg/`, `app/gradio_space_app.py`,
+`results/*.json`), and uploads atomically to `https://huggingface.co/spaces/<user>/jepa-gramreg`.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+import shutil
+import tempfile
+import urllib.request
+
+from huggingface_hub import HfApi
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+def _load_hf_token() -> str:
+    tok = os.environ.get("HF_TOKEN", "").strip()
+    if tok:
+        return tok
+    for candidate in (REPO_ROOT / ".env", REPO_ROOT.parent / ".env"):
+        if candidate.exists():
+            for ln in candidate.read_text(encoding="utf-8").splitlines():
+                if "=" in ln and not ln.strip().startswith("#"):
+                    k, v = ln.split("=", 1)
+                    if k.strip() == "HF_TOKEN":
+                        return v.strip().strip('"').strip("'")
+    raise RuntimeError("HF_TOKEN not found in environment or .env file.")
+
+
+def _latest_pypi_gradio_5() -> str:
+    try:
+        with urllib.request.urlopen("https://pypi.org/pypi/gradio/json", timeout=10) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        releases = [
+            ver
+            for ver in data.get("releases", {}).keys()
+            if ver.startswith("5.") and all(ch.isdigit() or ch == "." for ch in ver)
+        ]
+        if releases:
+            releases.sort(key=lambda s: tuple(int(p) for p in s.split(".")))
+            return releases[-1]
+    except Exception:
+        pass
+    return "5.23.1"
+
+
+def deploy_space(space_slug: str = "jepa-gramreg") -> dict[str, str]:
+    token = _load_hf_token()
+    api = HfApi(token=token)
+    who = api.whoami()
+    username = who["name"]
+    repo_id = f"{username}/{space_slug}"
+    gradio_sdk_ver = _latest_pypi_gradio_5()
+
+    api.create_repo(
+        repo_id=repo_id,
+        repo_type="space",
+        space_sdk="gradio",
+        private=False,
+        exist_ok=True,
+    )
+
+    with tempfile.TemporaryDirectory() as tmp_str:
+        stage = Path(tmp_str)
+
+        space_readme = f"""---
+title: jepa-gramreg World Model Explorer
+emoji: 🧭
+colorFrom: green
+colorTo: gray
+sdk: gradio
+sdk_version: {gradio_sdk_ver}
+app_file: app.py
+pinned: false
+license: mit
+short_description: Controllability-Gramian JEPA, Subspace Flow & Curiosity
+---
+
+# `jepa-gramreg` Interactive World-Model Explorer
+
+Interactive companion Space for **[`jepa-gramreg`](https://github.com/TPFLegionaire/jepa-gramre)** (Zenodo DOI: [`10.5281/zenodo.25316851`](https://doi.org/10.5281/zenodo.25316851)):
+
+1. **Pretrained Meta `DINOv2-S/14` Spotlight & Auto-Rank Gramian Inspector (`v0.5.0` + `v0.8.0`)**
+2. **Live Auto-Rank `GramianSubspaceFlowPredictor` (`Theorem 9`) & `GramianCuriosityExplorer` (`Theorems 10 & 11`, `subspace_dim=None`)**
+3. **Verified 5-Seed RTX 3090 Benchmark Results Browser**
+"""
+        (stage / "README.md").write_text(space_readme, encoding="utf-8")
+
+        app_entry = """from __future__ import annotations
+
+from pathlib import Path
+import sys
+
+ROOT = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT / "src"))
+sys.path.insert(0, str(ROOT))
+
+from app.gradio_space_app import build_gradio_blocks
+
+demo = build_gradio_blocks()
+
+if __name__ == "__main__":
+    demo.launch()
+"""
+        (stage / "app.py").write_text(app_entry, encoding="utf-8")
+
+        reqs = "\n".join(
+            [
+                "numpy>=1.24",
+                "torch>=2.2",
+                "pillow>=10.0",
+                "timm>=1.0",
+            ]
+        )
+        (stage / "requirements.txt").write_text(reqs + "\n", encoding="utf-8")
+
+        shutil.copytree(
+            REPO_ROOT / "src" / "jepa_gramreg",
+            stage / "src" / "jepa_gramreg",
+            ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
+        )
+        (stage / "app").mkdir(parents=True, exist_ok=True)
+        shutil.copy2(REPO_ROOT / "app" / "gradio_space_app.py", stage / "app" / "gradio_space_app.py")
+
+        if (REPO_ROOT / "results").exists():
+            (stage / "results").mkdir(parents=True, exist_ok=True)
+            for jf in sorted((REPO_ROOT / "results").glob("*.json")):
+                shutil.copy2(jf, stage / "results" / jf.name)
+
+        commit_info = api.upload_folder(
+            repo_id=repo_id,
+            repo_type="space",
+            folder_path=str(stage),
+            commit_message="Deploy jepa-gramreg v0.8.0 Auto-Rank Subspace Flow & Curiosity Gradio Space",
+        )
+
+    runtime = api.get_space_runtime(repo_id=repo_id)
+    return {
+        "repo_id": repo_id,
+        "url": f"https://huggingface.co/spaces/{repo_id}",
+        "gradio_sdk_version": gradio_sdk_ver,
+        "commit_oid": str(getattr(commit_info, "oid", "")),
+        "runtime_stage": str(getattr(runtime, "stage", "")),
+    }
+
+
+if __name__ == "__main__":
+    info = deploy_space()
+    print(json.dumps(info, indent=2))
