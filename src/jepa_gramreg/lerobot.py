@@ -1,8 +1,9 @@
-"""First-class Hugging Face `LeRobot` (`v2.0` / `v3.0`) integration for `jepa-gramreg` (`v0.9.0`).
+"""First-class Hugging Face `LeRobot` (`v2.0` / `v3.0`) integration for `jepa-gramreg` (`v0.9.0` to `v1.1.0`).
 
 Provides drop-in transition extraction, episode-boundary guards, unit-invariant action normalization,
-Controllability-Gramian representation shaping (`SupplyCoupledBalancedGramReg`), automatic
-Marchenko-Pastur subspace rank discovery (`subspace_dim=None`), multimodal contact-branch forecasting
+Controllability-Gramian (`SupplyCoupledBalancedGramReg`), Kalman minimal-realization (`KalmanMinimalGramReg`),
+and Contact-Transitive (`ContactTransitiveGramReg`) representation shaping, automatic Marchenko-Pastur
+subspace rank discovery (`subspace_dim=None`), multimodal contact-branch forecasting
 (`GramianSubspaceFlowPredictor`), and sub-millisecond / CEM visual goal-conditioned action inference
 on standard `LeRobotDataset` dictionary batches (`observation.image`, `observation.images.*`, `action`).
 """
@@ -19,11 +20,16 @@ import torch.nn.functional as F
 from torch import Tensor
 
 from jepa_gramreg.atlas import GatedResidualPredictor
-from jepa_gramreg.gramreg import KalmanMinimalGramReg, SupplyCoupledBalancedGramReg
+from jepa_gramreg.gramreg import (
+    ContactTransitiveGramReg,
+    KalmanMinimalGramReg,
+    SupplyCoupledBalancedGramReg,
+)
 from jepa_gramreg.integrations import DINOv2ControlAdapter, PretrainedViTGramRegAdapter
 from jepa_gramreg.subspace_flow import (
     GramianSubspaceFlowPredictor,
     align_subspace_procrustes,
+    infer_contact_transitive_subspace,
     infer_controllable_subspace,
     infer_kalman_task_subspace,
 )
@@ -56,6 +62,8 @@ class LeRobotWorldModelOutput:
     controllable_rank_gramreg: int
     observable_object_rank: int = 0
     minimal_task_rank: int = 0
+    contact_transitive_rank: int = 0
+    holonomic_shadow_pruned_rank: int = 0
 
 
 def _normalize_image_tensor_01(img: Tensor) -> Tensor:
@@ -265,7 +273,9 @@ class LeRobotGramRegWorldModel(nn.Module):
         obs_coeff: float = 0.15,
         enable_subspace_flow: bool = True,
         use_kalman_minimum_realization: bool = True,
+        use_contact_transitive: bool = False,
         obs_mp_safety: float = 1.30,
+        ctc_window_size: int = 384,
         step_stride: int = 1,
         image_key: str | None = None,
     ) -> None:
@@ -280,9 +290,13 @@ class LeRobotGramRegWorldModel(nn.Module):
         self.obs_coeff = float(obs_coeff)
         self.enable_subspace_flow = bool(enable_subspace_flow)
         self.use_kalman_minimum_realization = bool(use_kalman_minimum_realization)
+        self.use_contact_transitive = bool(use_contact_transitive)
         self.obs_mp_safety = float(obs_mp_safety)
+        self.ctc_window_size = int(ctc_window_size)
         self.step_stride = int(step_stride)
         self.image_key = image_key
+        self._last_ctc_rank = 0
+        self._last_holo_pruned = 0
 
         if isinstance(encoder, nn.Module):
             self.encoder_module: nn.Module | None = encoder
@@ -300,15 +314,27 @@ class LeRobotGramRegWorldModel(nn.Module):
             nn.SiLU(),
             nn.Linear(hidden_dim, self.action_dim),
         )
-        # Linear causal action-observability head `E[a_t | z_t]`: registered only when Kalman duality and
+        # Linear causal action-observability head `E[a_t | z_t]`: registered only when Kalman/CTC duality and
         # `obs_coeff > 0` are active so DDP (`find_unused_parameters=False`) never sees unused parameters.
         self.obs_action_head: nn.Linear | None = (
             nn.Linear(self.latent_dim, self.action_dim)
-            if (self.use_kalman_minimum_realization and self.obs_coeff > 0.0)
+            if ((self.use_kalman_minimum_realization or self.use_contact_transitive) and self.obs_coeff > 0.0)
             else None
         )
-        self.gramreg: KalmanMinimalGramReg | SupplyCoupledBalancedGramReg = (
-            KalmanMinimalGramReg(
+        if self.use_contact_transitive:
+            self.gramreg: ContactTransitiveGramReg | KalmanMinimalGramReg | SupplyCoupledBalancedGramReg = (
+                ContactTransitiveGramReg(
+                    horizon=horizon,
+                    nullspace_weight=nullspace_weight,
+                    ctrl_threshold_rel=ctrl_threshold_rel,
+                    obs_mp_safety=obs_mp_safety,
+                    supply_weight=supply_weight,
+                    min_var_per_ctrl_dim=min_var_per_ctrl_dim,
+                    window_size=self.ctc_window_size,
+                )
+            )
+        elif self.use_kalman_minimum_realization:
+            self.gramreg = KalmanMinimalGramReg(
                 horizon=horizon,
                 nullspace_weight=nullspace_weight,
                 ctrl_threshold_rel=ctrl_threshold_rel,
@@ -316,15 +342,14 @@ class LeRobotGramRegWorldModel(nn.Module):
                 supply_weight=supply_weight,
                 min_var_per_ctrl_dim=min_var_per_ctrl_dim,
             )
-            if self.use_kalman_minimum_realization
-            else SupplyCoupledBalancedGramReg(
+        else:
+            self.gramreg = SupplyCoupledBalancedGramReg(
                 horizon=horizon,
                 nullspace_weight=nullspace_weight,
                 ctrl_threshold_rel=ctrl_threshold_rel,
                 supply_weight=supply_weight,
                 min_var_per_ctrl_dim=min_var_per_ctrl_dim,
             )
-        )
         self.register_buffer("ctrl_basis_full", torch.eye(self.latent_dim, dtype=torch.float32))
         self.register_buffer("active_ctrl_dim", torch.tensor(self.latent_dim, dtype=torch.long))
         self.register_buffer("task_basis_full", torch.eye(self.latent_dim, dtype=torch.float32))
@@ -444,34 +469,65 @@ class LeRobotGramRegWorldModel(nn.Module):
         return self.task_basis_full[:, :d_cur]
 
     @torch.no_grad()
-    def refresh_task_basis(self, z_t: Tensor, action_norm: Tensor, z_next: Tensor) -> int:
+    def refresh_task_basis(
+        self,
+        z_t: Tensor,
+        action_norm: Tensor,
+        z_next: Tensor,
+        *,
+        precomputed_ctc: tuple[Tensor, Tensor, Any] | None = None,
+    ) -> int:
         """Estimate and Procrustes-update `U_ctrl` and `U_task` using Lyapunov dead-zone whitening."""
-        if z_t.shape[0] < max(16, self.action_dim + 4):
-            return int(self.active_task_dim.item())
-        if self.use_kalman_minimum_realization:
-            u_new, u_ctrl_new, _, k_diag = infer_kalman_task_subspace(
-                z_t,
-                action_norm,
-                z_next,
-                horizon=self.horizon,
-                obs_mp_safety=self.obs_mp_safety,
-                obs_var_floor=0.14,
-                obs_quench_deadzone=True,
-                ctrl_quenched_var_floor=0.05,
-            )
-            d_ctrl_new = int(k_diag.controllable_rank)
-            d_new = int(k_diag.minimal_task_rank)
+        if self.use_contact_transitive:
+            if precomputed_ctc is not None:
+                u_new, u_ctrl_new, ctc_diag = precomputed_ctc
+            else:
+                if isinstance(self.gramreg, ContactTransitiveGramReg):
+                    z_r0, a_r0, z_r1 = self.gramreg.get_window_transitions(z_t, action_norm, z_next)
+                else:
+                    z_r0, a_r0, z_r1 = z_t, action_norm, z_next
+                if z_r0.shape[0] < max(16, self.action_dim + 4):
+                    return int(self.active_task_dim.item())
+                u_new, u_ctrl_new, _, ctc_diag = infer_contact_transitive_subspace(
+                    z_r0,
+                    a_r0,
+                    z_r1,
+                    horizon=self.horizon,
+                    obs_mp_safety=self.obs_mp_safety,
+                    ctc_quench_deadzone=True,
+                    ctrl_quenched_var_floor=0.05,
+                )
+            d_ctrl_new = int(ctc_diag.controllable_rank)
+            d_new = int(ctc_diag.world_rank)
+            self._last_ctc_rank = int(ctc_diag.contact_transitive_rank)
+            self._last_holo_pruned = int(ctc_diag.holonomic_shadow_pruned_rank)
         else:
-            u_new, c_diag = infer_controllable_subspace(
-                z_t,
-                action_norm,
-                z_next,
-                horizon=self.horizon,
-                quenched_var_floor=0.05,
-            )
-            u_ctrl_new = u_new
-            d_ctrl_new = int(c_diag.inferred_rank)
-            d_new = d_ctrl_new
+            if z_t.shape[0] < max(16, self.action_dim + 4):
+                return int(self.active_task_dim.item())
+            if self.use_kalman_minimum_realization:
+                u_new, u_ctrl_new, _, k_diag = infer_kalman_task_subspace(
+                    z_t,
+                    action_norm,
+                    z_next,
+                    horizon=self.horizon,
+                    obs_mp_safety=self.obs_mp_safety,
+                    obs_var_floor=0.14,
+                    obs_quench_deadzone=True,
+                    ctrl_quenched_var_floor=0.05,
+                )
+                d_ctrl_new = int(k_diag.controllable_rank)
+                d_new = int(k_diag.minimal_task_rank)
+            else:
+                u_new, c_diag = infer_controllable_subspace(
+                    z_t,
+                    action_norm,
+                    z_next,
+                    horizon=self.horizon,
+                    quenched_var_floor=0.05,
+                )
+                u_ctrl_new = u_new
+                d_ctrl_new = int(c_diag.inferred_rank)
+                d_new = d_ctrl_new
 
         uc_f = u_ctrl_new.to(device=self.ctrl_basis_full.device, dtype=torch.float32)
         if bool(self.task_basis_initialized.item()) and int(self.active_ctrl_dim.item()) == d_ctrl_new:
@@ -523,15 +579,29 @@ class LeRobotGramRegWorldModel(nn.Module):
         loss_idm = F.mse_loss(a_idm_pred, a_norm)
         loss_obs = (
             F.mse_loss(self.obs_action_head(z_t), a_norm)
-            if (self.obs_action_head is not None and self.use_kalman_minimum_realization and self.obs_coeff > 0.0)
+            if (
+                self.obs_action_head is not None
+                and (self.use_kalman_minimum_realization or self.use_contact_transitive)
+                and self.obs_coeff > 0.0
+            )
             else torch.zeros((), device=z_t.device, dtype=torch.float32)
         )
 
         obs_rank_g = 0
+        ctc_rank_g = 0
+        holo_pruned_g = 0
         task_rank_g = self.latent_dim
         if enable_gramreg and bsz >= 12:
             h_slice = h_t[:, : min(h_t.shape[1], 32)]
-            if isinstance(self.gramreg, KalmanMinimalGramReg):
+            if isinstance(self.gramreg, ContactTransitiveGramReg):
+                loss_gram, ctc_diag_g = self.gramreg(z_t, a_norm, z_next, h_t=h_slice, return_diagnostics=True)
+                eff_rank = float(ctc_diag_g.effective_rank)
+                ctrl_rank_g = int(ctc_diag_g.controllable_rank)
+                ctc_rank_g = int(ctc_diag_g.contact_transitive_rank)
+                obs_rank_g = int(ctc_diag_g.precontact_observable_rank)
+                holo_pruned_g = int(ctc_diag_g.holonomic_shadow_pruned_rank)
+                task_rank_g = int(ctc_diag_g.world_rank)
+            elif isinstance(self.gramreg, KalmanMinimalGramReg):
                 loss_gram, k_diag = self.gramreg(z_t, a_norm, z_next, h_t=h_slice, return_diagnostics=True)
                 eff_rank = float(k_diag.effective_rank)
                 ctrl_rank_g = int(k_diag.controllable_rank)
@@ -547,17 +617,49 @@ class LeRobotGramRegWorldModel(nn.Module):
             eff_rank = 0.0
             ctrl_rank_g = self.latent_dim
 
-        if update_subspace and bsz >= max(24, self.action_dim + 6):
-            task_rank_g = self.refresh_task_basis(z_t.detach(), a_norm.detach(), z_next.detach())
+        eff_window_n = bsz
+        precomputed_ctc: tuple[Tensor, Tensor, Any] | None = None
+        if self.use_contact_transitive and isinstance(self.gramreg, ContactTransitiveGramReg):
+            z_w0, _, _ = self.gramreg.get_window_transitions(z_t.detach(), a_norm.detach(), z_next.detach())
+            eff_window_n = int(z_w0.shape[0])
+            if enable_gramreg and bsz >= 12 and self.gramreg.last_latent_subspace is not None:
+                precomputed_ctc = self.gramreg.last_latent_subspace
+
+        if update_subspace and eff_window_n >= max(24, self.action_dim + 6):
+            task_rank_g = self.refresh_task_basis(
+                z_t.detach(),
+                a_norm.detach(),
+                z_next.detach(),
+                precomputed_ctc=precomputed_ctc,
+            )
             ctrl_rank_g = int(self.active_ctrl_dim.item())
-            obs_rank_g = max(0, task_rank_g - ctrl_rank_g)
+            if self.use_contact_transitive:
+                ctc_rank_g = self._last_ctc_rank
+                holo_pruned_g = self._last_holo_pruned
+                obs_rank_g = max(0, task_rank_g - ctrl_rank_g - ctc_rank_g)
+            else:
+                obs_rank_g = max(0, task_rank_g - ctrl_rank_g)
 
         if self.subspace_flow is not None:
+            flow_update = update_subspace
+            if (
+                self.use_contact_transitive
+                and bool(self.task_basis_initialized.item())
+                and int(self.active_ctrl_dim.item()) > 0
+            ):
+                if update_subspace:
+                    anc = self.subspace_flow.anchor
+                    d_sync = min(int(self.active_ctrl_dim.item()), anc.max_subspace_dim)
+                    if anc.auto_subspace and d_sync != anc.subspace_dim:
+                        anc.rank_locked.fill_(False)
+                    if anc.auto_subspace or d_sync == anc.subspace_dim:
+                        anc.update_from_gramian_basis(self.ctrl_basis[:, :d_sync].detach())
+                flow_update = False
             loss_flow, flow_diag = self.subspace_flow.flow_matching_loss(
                 z_t.detach(),
                 a_norm.detach(),
                 z_next.detach(),
-                update_subspace=update_subspace,
+                update_subspace=flow_update,
                 generator=generator,
                 return_diagnostics=True,
             )
@@ -584,6 +686,8 @@ class LeRobotGramRegWorldModel(nn.Module):
             controllable_rank_gramreg=ctrl_rank_g,
             observable_object_rank=obs_rank_g,
             minimal_task_rank=task_rank_g,
+            contact_transitive_rank=ctc_rank_g,
+            holonomic_shadow_pruned_rank=holo_pruned_g,
         )
 
     def forward_lerobot_batch(

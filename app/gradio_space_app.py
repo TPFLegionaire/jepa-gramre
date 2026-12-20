@@ -25,6 +25,7 @@ import numpy as np
 import torch
 
 from jepa_gramreg import (
+    ContactTransitiveGramReg,
     DINOv2ControlAdapter,
     GramianCuriosityExplorer,
     GramianSubspaceFlowPredictor,
@@ -32,6 +33,7 @@ from jepa_gramreg import (
     SupplyCoupledBalancedGramReg,
     compute_gramian_spectrum_fast,
     estimate_linear_dynamics_ridge,
+    infer_contact_transitive_subspace,
     infer_controllable_subspace,
     infer_kalman_task_subspace,
 )
@@ -43,6 +45,11 @@ RESULTS_V05_PATH = RESULTS_DIR / "v05_dinov2_benchmark_results.json"
 DEFAULT_RES = 140  # 10x10 DINOv2-S/14 patch grid
 
 RESULT_VISUAL_MAP: dict[str, tuple[str, str, str]] = {
+    "v11_contact_transitive_results.json": (
+        "card14_v11_contact_transitive_9way.png",
+        "card14_v11_random_play_pusht.gif",
+        "v1.1.0 9-Way Random-Play Multi-Object Discovery & Cast-Shadow Immunity (SMWM vs CTC-JEPA)",
+    ),
     "v10_kalman_benchmark_results.json": (
         "card13_v10_kalman_minimal_realization.png",
         "card13_v10_closedloop_pusht.gif",
@@ -267,6 +274,23 @@ def compute_attention_overlay_and_gramian_summary(
     _, _, _, kalm_diag = infer_kalman_task_subspace(z0_k, a_k, z1_k, horizon=4)
     _, kalm_reg_diag = KalmanMinimalGramReg(horizon=4)(z0_k, a_k, z1_k, return_diagnostics=True)
 
+    # v1.1.0 Contact-Transitive Random-Play + Curved Shadow check (2D arm + 2D ~6%-hit block + 2D curved shadow + 2D clutter):
+    arm_p = (torch.rand(256, 2, dtype=torch.float32) * 2.0 - 1.0) * 0.85
+    act_p = torch.rand(256, 2, dtype=torch.float32) * 2.0 - 1.0
+    blk_p = (torch.rand(256, 2, dtype=torch.float32) * 2.0 - 1.0) * 0.65
+    hit_p = ((arm_p[:, 0].abs() > 0.62) & (act_p[:, 0].abs() > 0.45)).float().unsqueeze(-1)
+    arm_p1 = 0.80 * arm_p + 0.50 * act_p + 0.03 * torch.randn(256, 2)
+    blk_p1 = 0.992 * blk_p + hit_p * (0.65 * act_p) + 0.012 * torch.randn(256, 2)
+    s2m_p = (arm_p ** 2).mean(dim=0, keepdim=True)
+    sh_p0 = 1.35 * arm_p + 1.15 * (arm_p ** 2 - s2m_p) + 0.07 * torch.randn(256, 2)
+    sh_p1 = 1.35 * arm_p1 + 1.15 * (arm_p1 ** 2 - s2m_p) + 0.07 * torch.randn(256, 2)
+    bg_p0 = torch.randn(256, 2) * 3.2
+    bg_p1 = 0.99 * bg_p0 + 0.25 * torch.randn(256, 2)
+    zp0 = torch.cat([arm_p, blk_p, sh_p0, bg_p0], dim=-1)
+    zp1 = torch.cat([arm_p1, blk_p1, sh_p1, bg_p1], dim=-1)
+    _, _, _, ctc_diag = infer_contact_transitive_subspace(zp0, act_p, zp1, horizon=4)
+    _, ctc_reg_diag = ContactTransitiveGramReg(horizon=4, window_size=0)(zp0, act_p, zp1, return_diagnostics=True)
+
     summary = {
         "patch_grid": f"{hw[0]}x{hw[1]} ({hw[0] * hw[1]} spatial patches, 1 CLS stripped)",
         "control_latent_norm": round(float(z_pos.norm().item()), 4),
@@ -278,6 +302,13 @@ def compute_attention_overlay_and_gramian_summary(
             "precontact_observable_peg_rank": int(kalm_diag.observable_rank),
             "minimal_task_rank": int(kalm_diag.minimal_task_rank),
             "quenched_clutter_dims": int(kalm_reg_diag.quenched_null_rank),
+        },
+        "v11_contact_transitive_random_play": {
+            "controllable_arm_rank": int(ctc_diag.controllable_rank),
+            "contact_transitive_block_rank": int(ctc_diag.contact_transitive_rank),
+            "world_rank": int(ctc_diag.world_rank),
+            "holonomic_shadow_pruned_rank": int(ctc_diag.holonomic_shadow_pruned_rank),
+            "quenched_clutter_dims": int(ctc_reg_diag.quenched_null_rank),
         },
         "sigreg_isotropic_target": [1.0, 1.0, 1.0, 1.0, 1.0, 1.0],
         "dynamics_fit_r2": round(float(r2_dyn), 4),
@@ -390,25 +421,27 @@ def load_cached_v05_results() -> dict[str, Any]:
     return {"status": "Run `python benchmarks/v05_dinov2_community_benchmarks.py` to populate 5-seed metrics."}
 
 
-def load_all_cached_results(selected_file: str = "v10_kalman_benchmark_results.json") -> dict[str, Any]:
+def load_all_cached_results(selected_file: str = "v11_contact_transitive_results.json") -> dict[str, Any]:
     """Load any committed 5-seed benchmark JSON from `results/`."""
-    target = RESULTS_DIR / selected_file
+    safe_name = Path(selected_file).name
+    target = RESULTS_DIR / safe_name
     if target.exists():
         return json.loads(target.read_text(encoding="utf-8"))
     return load_cached_v05_results()
 
 
 def resolve_benchmark_visual_bundle(
-    selected_file: str = "v10_kalman_benchmark_results.json",
+    selected_file: str = "v11_contact_transitive_results.json",
 ) -> tuple[str | None, str, dict[str, Any]]:
     """Return `(chart_png_path, animated_gif_html, results_json)` for Tab 3."""
-    data = load_all_cached_results(selected_file)
+    safe_name = Path(selected_file).name
+    data = load_all_cached_results(safe_name)
     png_name, gif_name, caption = RESULT_VISUAL_MAP.get(
-        selected_file,
+        safe_name,
         (
-            "card13_v10_kalman_minimal_realization.png",
-            "card13_v10_closedloop_pusht.gif",
-            "Verified 5-Seed Closed-Loop Rollout Comparison",
+            "card14_v11_contact_transitive_9way.png",
+            "card14_v11_random_play_pusht.gif",
+            "v1.1.0: 9-Way Contact-Transitive Random-Play & Flipped Lamp PushT Rollout",
         ),
     )
     png_path = ASSETS_DIR / png_name
@@ -484,28 +517,32 @@ def build_gradio_blocks() -> Any:
         else ["v05_dinov2_benchmark_results.json"]
     )
     default_res_file = (
-        "v10_kalman_benchmark_results.json"
-        if "v10_kalman_benchmark_results.json" in result_files
+        "v11_contact_transitive_results.json"
+        if "v11_contact_transitive_results.json" in result_files
         else (
-            "v09_lerobot_benchmark_results.json"
-            if "v09_lerobot_benchmark_results.json" in result_files
-            else ("v07_gramian_curiosity_results.json" if "v07_gramian_curiosity_results.json" in result_files else result_files[0])
+            "v10_kalman_benchmark_results.json"
+            if "v10_kalman_benchmark_results.json" in result_files
+            else (
+                "v09_lerobot_benchmark_results.json"
+                if "v09_lerobot_benchmark_results.json" in result_files
+                else ("v07_gramian_curiosity_results.json" if "v07_gramian_curiosity_results.json" in result_files else result_files[0])
+            )
         )
     )
 
     _, init_gif_html, init_res_json = resolve_benchmark_visual_bundle(default_res_file)
 
     with gr.Blocks(
-        title="jepa-gramreg v1.0.1: Kalman Minimal-Realization JEPA World Model Explorer",
+        title="jepa-gramreg v1.1.0: Contact-Transitive & Kalman Minimal-Realization JEPA World Model Explorer",
     ) as demo:
         gr.HTML(
             '<div style="padding-right:340px;line-height:1.5;">'
-            '<h2 style="margin:0 0 6px 0;"><code>jepa-gramreg v1.0.1</code>: Kalman Minimal-Realization JEPA World Models</h2>'
-            "<p style=\"margin:0 0 8px 0;\">Controllability-Observability Gramian regularization, Auto-Rank Subspace Flow, "
-            "Noisy-TV Curiosity, and Hugging Face <code>LeRobot</code> camera control "
+            '<h2 style="margin:0 0 6px 0;"><code>jepa-gramreg v1.1.0</code>: Contact-Transitive &amp; Kalman Minimal-Realization JEPA World Models</h2>'
+            "<p style=\"margin:0 0 8px 0;\">Contact-Transitive &amp; Controllability-Observability Gramian regularization, "
+            "Holonomic Ego-Shadow Immunity, Auto-Rank Subspace Flow, Noisy-TV Curiosity, and Hugging Face <code>LeRobot</code> camera control "
             "(<code>eb_jepa</code>, <code>lejepa</code>, <code>le-wm</code>, <code>stable-worldmodel</code>), backed by "
-            "<strong>12 machine-checked Lean 4.36.0 theorems</strong> (<code>0 sorry</code>, <code>0</code> custom axioms). "
-            '<a href="https://github.com/TPFLegionaire/jepa-gramre/releases/tag/v1.0.1" target="_blank">GitHub Release &amp; Paper 2 PDF</a> · '
+            "<strong>13 machine-checked Lean 4.36.0 theorems</strong> (<code>0 sorry</code>, <code>0</code> custom axioms). "
+            '<a href="https://github.com/TPFLegionaire/jepa-gramre/releases/tag/v1.1.0" target="_blank">GitHub Release &amp; Paper 2 PDF</a> · '
             '<a href="https://colab.research.google.com/github/TPFLegionaire/jepa-gramre/blob/main/notebooks/jepa_gramreg_quickstart.ipynb" target="_blank">1-Click Google Colab</a> · '
             '<a href="https://doi.org/10.5281/zenodo.25316851" target="_blank">Zenodo Paper</a></p>'
             "</div>"
@@ -543,10 +580,10 @@ def build_gradio_blocks() -> Any:
                 )
             diag_json = gr.JSON(
                 value={
-                    "status": "Auto-running live pretrained Meta DINOv2-S/14 spotlight & Kalman Theorem 12 diagnostics...",
+                    "status": "Auto-running live pretrained Meta DINOv2-S/14 spotlight, Kalman Theorem 12 & Contact-Transitive Theorem 13 diagnostics...",
                     "default_environment": "pymunk: PushT rigid-body",
                 },
-                label="Auto-Rank Controllability & Kalman Minimal-Realization Spectrum vs Isotropic SIGReg Target",
+                label="Auto-Rank Controllability, Kalman (Theorem 12) & Contact-Transitive (Theorem 13) Spectrum vs Isotropic SIGReg Target",
             )
 
             def _inspect_callback(env_n: str, sc_id: int, ph: float, pose: float, ok_lic: bool):

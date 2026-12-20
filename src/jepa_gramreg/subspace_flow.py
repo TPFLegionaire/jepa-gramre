@@ -1,6 +1,8 @@
-"""Gramian Subspace Flow (`v0.6.0` + `v0.8.0` Auto-Rank Hardening): Multimodal conditional Flow
-Matching restricted strictly to the Controllability-Gramian subspace `U_ctrl`, with orthogonal
-Procrustes gauge anchoring and automatic Marchenko-Pastur controllable rank inference.
+"""Gramian Subspace Flow & Automatic Subspace Identification (`v0.6.0` through `v1.1.0`):
+Multimodal conditional Flow Matching restricted strictly to the Controllability-Gramian subspace
+`U_ctrl`, with orthogonal Procrustes gauge anchoring, automatic Marchenko-Pastur controllable rank
+inference (`v0.8.0`), Kalman controllability-observability minimal realization (`v1.0.0`), and
+Contact-Transitive Controllability + holonomic ego-shadow Hankel unmixing (`v1.1.0`).
 
 Resolves:
   - `C04` deterministic L2 symmetric-contact bifurcation dead-zone (Theorem 9,
@@ -48,6 +50,24 @@ class KalmanSubspaceDiagnostics:
     ctrl_mp_threshold: float
     obs_mp_threshold: float
     obs_canonical_r2_desc: tuple[float, ...]
+    ctrl_snr_eigenvalues_desc: tuple[float, ...] = ()
+
+
+@dataclass(frozen=True)
+class ContactTransitiveDiagnostics:
+    """Telemetry returned by `infer_contact_transitive_subspace` (`v1.1.0`, Theorem 13)."""
+
+    controllable_rank: int
+    contact_transitive_rank: int
+    precontact_observable_rank: int
+    world_rank: int
+    holonomic_shadow_pruned_rank: int
+    ambient_dim: int
+    ctrl_mp_threshold: float
+    fisher_wachter_threshold: float
+    impulse_cca_threshold: float
+    fisher_contact_ratios_desc: tuple[float, ...]
+    impulse_cca_r2_desc: tuple[float, ...]
     ctrl_snr_eigenvalues_desc: tuple[float, ...] = ()
 
 
@@ -443,6 +463,666 @@ def infer_kalman_task_subspace(
         uc64.to(dtype=orig_dt),
         u_obs_64.to(dtype=orig_dt),
         k_diag,
+    )
+
+
+def _build_od_ego_poly(
+    s: Tensor,
+    *,
+    include_linear: bool = True,
+    min_samples_per_col: int = 4,
+) -> Tensor:
+    """Build centered `O(d)`-equivariant polynomial basis of `s [N, d]` (linear + full degree-2 + radial cubic).
+
+    Automatically gates higher-degree features on small minibatches (`N < min_samples_per_col * n_cols`)
+    to prevent finite-sample regression overfitting while preserving exact `O(d)` span invariance.
+    """
+    n, d = int(s.shape[0]), int(s.shape[1])
+    if d == 0:
+        return torch.zeros((n, 0), device=s.device, dtype=s.dtype)
+    sc = s - s.mean(dim=0, keepdim=True)
+    n_quad = (d * (d + 1)) // 2
+    feats: list[Tensor] = []
+    if include_linear:
+        feats.append(sc)
+    if n >= max(32, min_samples_per_col * ((d if include_linear else 0) + n_quad)):
+        quads = [sc[:, i : i + 1] * sc[:, j : j + 1] for i in range(d) for j in range(i, d)]
+        feats.extend(quads)
+        if n >= max(64, min_samples_per_col * ((d if include_linear else 0) + n_quad + d)):
+            rad_cubic = sc * (sc ** 2).sum(dim=-1, keepdim=True)
+            feats.append(rad_cubic)
+    elif not include_linear:
+        # Small-batch fallback for nonlinear-only features: centered radial norm-squared ||s||^2
+        feats.append((sc ** 2).sum(dim=-1, keepdim=True))
+    out = torch.cat(feats, dim=-1)
+    return out - out.mean(dim=0, keepdim=True)
+
+
+def _orthonormal_cols_sign_canonical(mat: Tensor) -> Tensor:
+    """Orthonormalize full-column-rank `[D, k]` via QR with positive `R` diagonal so `QR(Q^T A) = Q^T QR(A)`."""
+    if mat.shape[1] == 0:
+        return mat
+    q_mat, r_mat = torch.linalg.qr(mat)
+    diag_r = torch.diagonal(r_mat)
+    signs = torch.where(diag_r >= 0.0, torch.ones_like(diag_r), -torch.ones_like(diag_r))
+    return q_mat * signs.unsqueeze(0)
+
+
+@torch.no_grad()
+def infer_contact_transitive_subspace(
+    z_t: Tensor,
+    a_t: Tensor,
+    z_next: Tensor,
+    *,
+    obs_targets: Tensor | None = None,
+    horizon: int = 5,
+    ridge: float = 1.0e-3,
+    free_space_quantile: float = 0.68,
+    event_score_threshold: float = 3.2,
+    fisher_wachter_safety: float = 1.35,
+    impulse_cca_safety: float = 1.65,
+    min_free_persistence_r2: float = 0.25,
+    include_precontact_observability: bool = True,
+    obs_mp_safety: float = 1.30,
+    ctc_quench_deadzone: bool = False,
+    ctc_state_var_floor: float = 0.03,
+    ctrl_quenched_var_floor: float = 0.05,
+    max_world_dim: int | None = None,
+) -> tuple[Tensor, Tensor, Tensor, ContactTransitiveDiagnostics]:
+    """Infer the Contact-Transitive World Subspace `U_world = span(U_ctrl U U_ctc U U_obs)` (`v1.1.0`, Theorem 13).
+
+    Solves the two fundamental failure modes of reward-free / random-play JEPA world models:
+      1. **Holonomic Ego-Shadow & Wrist-Camera Immunity**: Unmixes instantaneous nonlinear slaves of
+         actuated posture `psi(s_ego)` (cast shadows, specular reflections, rigid wrist-camera background
+         shifts) from true dynamical controllable states (including underactuated velocity + integrated
+         position) via `O(D)`-invariant `H`-step Controllability-Gramian shear cancellation on quiet
+         free-space transitions and causal Hankel memory verification.
+      2. **Sparse Contact-Transitive Object Discovery (`~3-10%` undirected collisions, zero rewards)**:
+         Identifies passive multi-object states (`B_z = 0` on `>90%` of frames, zero goal-policy coupling)
+         via 3-pass `GL(d_rem)`-invariant IRLS Free-Space Innovation Precision `M_F`, Fisher-Wachter
+         contact-to-free innovation ratio `F_CTC = M_F Cov_E(dq_clean) M_F`, full-sample Canonical
+         Actuator-Impulse Unmixing (`CCA` against `[a_t, ds_t, r_act, s_t x a_t, (s_t otimes s_t) x a_t]`),
+         and free-space state persistence — rejecting `25x` slow wallpaper, `25x` Gaussian Noisy-TV, and
+         `5%` non-Gaussian bursty Noisy-TV scene cuts identically for Newtonian recoil and zero-recoil arms.
+    """
+    orig_dt = z_t.dtype if z_t.dtype.is_floating_point else torch.float32
+    # Deduplicate exact repeated transitions (e.g. from replacement-sampled SGD minibatches or rolling FIFO windows)
+    # before estimating precision-studentized dynamics and trimmed Free-Space quantiles.
+    if int(z_t.shape[0]) >= 64 and int(z_t.shape[1]) >= 1:
+        with no_tf32_float64_context():
+            z0_fp = z_t.detach().to(dtype=torch.float64)
+            u0_fp = a_t.detach().to(dtype=torch.float64)
+            z1_fp = z_next.detach().to(dtype=torch.float64)
+            fp = (
+                (z0_fp ** 2).sum(dim=-1) * 1.13173
+                + (u0_fp ** 2).sum(dim=-1) * 2.71828
+                + (z1_fp ** 2).sum(dim=-1) * 3.14159
+                + (z0_fp * z1_fp).sum(dim=-1) * 1.61803
+            )
+            _, perm = torch.sort(fp)
+            p0, p1 = perm[:-1], perm[1:]
+            row_diff_sq = (
+                ((z0_fp[p1] - z0_fp[p0]) ** 2).sum(dim=-1)
+                + ((u0_fp[p1] - u0_fp[p0]) ** 2).sum(dim=-1)
+                + ((z1_fp[p1] - z1_fp[p0]) ** 2).sum(dim=-1)
+            )
+            uniq_sorted = torch.cat(
+                [
+                    torch.ones((1,), device=z_t.device, dtype=torch.bool),
+                    row_diff_sq > 1.0e-20,
+                ],
+                dim=0,
+            )
+            if not bool(uniq_sorted.all().item()) and int(uniq_sorted.sum().item()) >= 48:
+                keep_idx = perm[uniq_sorted]
+                z_t = z_t[keep_idx]
+                a_t = a_t[keep_idx]
+                z_next = z_next[keep_idx]
+                if obs_targets is not None:
+                    obs_targets = obs_targets[keep_idx]
+
+    u_ctrl_init, ctrl_diag = infer_controllable_subspace(
+        z_t,
+        a_t,
+        z_next,
+        horizon=horizon,
+        ridge=ridge,
+        max_subspace_dim=max_world_dim,
+        quenched_var_floor=ctrl_quenched_var_floor,
+    )
+    d_amb = int(z_t.shape[1])
+    d_init = int(u_ctrl_init.shape[1])
+    cap = d_amb if max_world_dim is None else max(1, min(d_amb, int(max_world_dim)))
+
+    if d_init >= d_amb or int(z_t.shape[0]) < 24:
+        d_use = min(d_init, cap)
+        uc_out = u_ctrl_init[:, :d_use].to(dtype=orig_dt)
+        empty_p = torch.zeros((d_amb, 0), device=z_t.device, dtype=orig_dt)
+        diag_triv = ContactTransitiveDiagnostics(
+            controllable_rank=d_use,
+            contact_transitive_rank=0,
+            precontact_observable_rank=0,
+            world_rank=d_use,
+            holonomic_shadow_pruned_rank=0,
+            ambient_dim=d_amb,
+            ctrl_mp_threshold=ctrl_diag.mp_threshold,
+            fisher_wachter_threshold=1.0,
+            impulse_cca_threshold=1.0,
+            fisher_contact_ratios_desc=(),
+            impulse_cca_r2_desc=(),
+            ctrl_snr_eigenvalues_desc=ctrl_diag.snr_eigenvalues_desc,
+        )
+        return uc_out, uc_out, empty_p, diag_triv
+
+    with no_tf32_float64_context():
+        z0 = z_t.detach().to(dtype=torch.float64)
+        z1 = z_next.detach().to(dtype=torch.float64)
+        u0 = a_t.detach().to(dtype=torch.float64)
+        uc0 = _orthonormal_cols_sign_canonical(u_ctrl_init.detach().to(dtype=torch.float64))
+        n = int(z0.shape[0])
+        m_act = int(u0.shape[1])
+
+        z0c = z0 - z0.mean(dim=0, keepdim=True)
+        z1c = z1 - z1.mean(dim=0, keepdim=True)
+        u0c = u0 - u0.mean(dim=0, keepdim=True)
+
+        # Step 1: Detect nonlinear holonomic shadow directions in uc0^perp and unmix span(uc0, u_holo)
+        uf0, _, _ = torch.linalg.svd(uc0, full_matrices=True)
+        up0 = uf0[:, d_init:]
+        s_init = z0c @ uc0
+        nl_s = _build_od_ego_poly(s_init, include_linear=False)
+        q_init = z0c @ up0
+
+        cov_qi = (q_init.T @ q_init) / float(n)
+        ev_qi, vc_qi = torch.linalg.eigh(0.5 * (cov_qi + cov_qi.T))
+        qi_floor = (
+            max(float(ctc_state_var_floor), 1.0e-5)
+            if ctc_quench_deadzone
+            else max(1.0e-5, 1.0e-5 * float(ev_qi.max().item()))
+        )
+        act_qi = ev_qi > qi_floor
+        cov_nl = (nl_s.T @ nl_s) / float(n)
+        ev_nl, vc_nl = torch.linalg.eigh(0.5 * (cov_nl + cov_nl.T))
+        ev_nl_max = float(ev_nl.max().item()) if ev_nl.numel() > 0 else 0.0
+        act_nl = ev_nl > max(1.0e-6, 0.01 * ev_nl_max)
+
+        n_holo = 0
+        if bool(act_qi.any().item()) and bool(act_nl.any().item()) and n >= 48:
+            m_qi_sub = vc_qi[:, act_qi] / torch.sqrt(torch.clamp(ev_qi[act_qi], min=1.0e-8)).unsqueeze(0)
+            qi_w = q_init @ m_qi_sub
+            nl_w = (nl_s @ vc_nl[:, act_nl]) / torch.sqrt(torch.clamp(ev_nl[act_nl], min=1.0e-8)).unsqueeze(0)
+            g_holo = (qi_w.T @ nl_w) / float(n)
+            h_mat = g_holo @ g_holo.T
+            r2_h, vh = torch.linalg.eigh(0.5 * (h_mat + h_mat.T))
+            r2_h_desc = torch.flip(r2_h, dims=[0])
+            vh_desc = torch.flip(vh, dims=[1])
+            p_qi = float(int(act_qi.sum().item()))
+            q_nl = float(int(act_nl.sum().item()))
+            mp_holo = 1.65 * (((math.sqrt(p_qi) + math.sqrt(q_nl)) ** 2) / float(n))
+            n_holo = min(2 * d_init, int((r2_h_desc > mp_holo).sum().item()))
+
+        if n_holo > 0:
+            u_holo = _orthonormal_cols_sign_canonical(up0 @ (m_qi_sub @ vh_desc[:, :n_holo]))
+            u_joint = _orthonormal_cols_sign_canonical(torch.cat([uc0, u_holo], dim=1))
+        else:
+            u_joint = uc0
+
+        d_j = int(u_joint.shape[1])
+        u_rms = torch.sqrt(torch.clamp((u0c ** 2).mean(), min=1.0e-8))
+        u_std = u0c / u_rms
+
+        def _unmix_joint_gramian(mask: Tensor | None) -> tuple[Tensor, Tensor]:
+            sj0 = (z0c @ u_joint) if mask is None else (z0c @ u_joint)[mask]
+            sj1 = (z1c @ u_joint) if mask is None else (z1c @ u_joint)[mask]
+            us = u_std if mask is None else u_std[mask]
+            n_sub = max(1, int(sj0.shape[0]))
+            sj0 = sj0 - sj0.mean(dim=0, keepdim=True)
+            sj1 = sj1 - sj1.mean(dim=0, keepdim=True)
+            us = us - us.mean(dim=0, keepdim=True)
+            reg_j = torch.cat([sj0, us], dim=-1)
+            g_j = (reg_j.T @ reg_j) / float(n_sub) + 1.0e-5 * torch.eye(
+                reg_j.shape[1], device=z0.device, dtype=torch.float64
+            )
+            w_j = torch.linalg.solve(g_j, (reg_j.T @ sj1) / float(n_sub))
+            a_j = w_j[:d_j, :].T
+            b_j = w_j[d_j:, :].T
+            res_j = sj1 - reg_j @ w_j
+            cov_rj = (res_j.T @ res_j) / float(n_sub) + 1.0e-6 * torch.eye(
+                d_j, device=z0.device, dtype=torch.float64
+            )
+            ev_rj, vc_rj = torch.linalg.eigh(0.5 * (cov_rj + cov_rj.T))
+            mr_j = (vc_rj * (1.0 / torch.sqrt(torch.clamp(ev_rj, min=1.0e-7))).unsqueeze(0)) @ vc_rj.T
+            w_hj = torch.zeros((d_j, d_j), device=z0.device, dtype=torch.float64)
+            cur_j = b_j
+            for _ in range(max(1, int(horizon))):
+                w_hj = w_hj + (cur_j @ cur_j.T)
+                cur_j = a_j @ cur_j
+            w_snr_j = mr_j @ w_hj @ mr_j
+            ev_lj, vc_lj = torch.linalg.eigh(0.5 * (w_snr_j + w_snr_j.T))
+            ev_lj_desc = torch.flip(ev_lj, dims=[0])
+            v_unmix = mr_j @ torch.flip(vc_lj, dims=[1])
+            return _orthonormal_cols_sign_canonical(u_joint @ v_unmix), ev_lj_desc
+
+        holo_pruned = n_holo
+        if (d_j > d_init or d_j > m_act) and n >= 48:
+            u_unmixed, ev_lj_desc = _unmix_joint_gramian(None)
+            su0_all = z0c @ u_unmixed
+            su1_all = z1c @ u_unmixed
+            min_prim = min(m_act, d_init)
+            keep_c = list(range(min_prim))
+            top_act_snr = max(float(ev_lj_desc[0].item()), 1.0e-8)
+            for j in range(min_prim, min(d_j, d_init)):
+                if float(ev_lj_desc[j].item()) < 0.008 * top_act_snr:
+                    holo_pruned += 1
+                    continue
+                s_prev0 = su0_all[:, keep_c]
+                s_prev1 = su1_all[:, keep_c]
+                phi_p = torch.cat(
+                    [_build_od_ego_poly(s_prev0), _build_od_ego_poly(s_prev1), u0c],
+                    dim=-1,
+                )
+                g_p = (phi_p.T @ phi_p) / float(n) + 1.0e-4 * torch.eye(
+                    phi_p.shape[1], device=z0.device, dtype=torch.float64
+                )
+                c0 = su0_all[:, j : j + 1]
+                c1 = su1_all[:, j : j + 1]
+                c0_r = c0 - phi_p @ torch.linalg.solve(g_p, (phi_p.T @ c0) / float(n))
+                c1_r = c1 - phi_p @ torch.linalg.solve(g_p, (phi_p.T @ c1) / float(n))
+                den = float(torch.sqrt((c0_r ** 2).sum() * (c1_r ** 2).sum()).item()) + 1.0e-12
+                hk_r2 = (float((c0_r * c1_r).sum().item()) / den) ** 2
+                unexp = float(c1_r.var(unbiased=False).item() / (c1.var(unbiased=False).item() + 1.0e-12))
+                if hk_r2 > 0.20 and unexp > 0.12:
+                    keep_c.append(j)
+                else:
+                    holo_pruned += 1
+            uc = _orthonormal_cols_sign_canonical(u_unmixed[:, keep_c[:cap]])
+        else:
+            uc = uc0[:, : min(d_init, cap)]
+
+        d_ctrl = int(uc.shape[1])
+        if d_ctrl >= cap or d_ctrl >= d_amb:
+            empty_p = torch.zeros((d_amb, 0), device=z_t.device, dtype=orig_dt)
+            diag_cap = ContactTransitiveDiagnostics(
+                controllable_rank=d_ctrl,
+                contact_transitive_rank=0,
+                precontact_observable_rank=0,
+                world_rank=d_ctrl,
+                holonomic_shadow_pruned_rank=holo_pruned,
+                ambient_dim=d_amb,
+                ctrl_mp_threshold=ctrl_diag.mp_threshold,
+                fisher_wachter_threshold=1.0,
+                impulse_cca_threshold=1.0,
+                fisher_contact_ratios_desc=(),
+                impulse_cca_r2_desc=(),
+                ctrl_snr_eigenvalues_desc=ctrl_diag.snr_eigenvalues_desc,
+            )
+            return uc.to(dtype=orig_dt), uc.to(dtype=orig_dt), empty_p, diag_cap
+
+        u_full, _, _ = torch.linalg.svd(uc, full_matrices=True)
+        u_perp_all = u_full[:, d_ctrl:]
+
+        # Lyapunov dead-zone gate on already-quenched state channels during iterative SGD regularization
+        q0_raw = z0c @ u_perp_all
+        if ctc_quench_deadzone:
+            cov_q_state = (q0_raw.T @ q0_raw) / float(n)
+            ev_qs, vc_qs = torch.linalg.eigh(0.5 * (cov_q_state + cov_q_state.T))
+            act_qs = ev_qs > float(ctc_state_var_floor)
+            u_perp = _orthonormal_cols_sign_canonical(u_perp_all @ vc_qs[:, act_qs]) if bool(act_qs.any().item()) else u_perp_all[:, :0]
+        else:
+            u_perp = u_perp_all
+
+        d_rem = int(u_perp.shape[1])
+        if d_rem == 0:
+            empty_p = torch.zeros((d_amb, 0), device=z_t.device, dtype=orig_dt)
+            diag_empty = ContactTransitiveDiagnostics(
+                controllable_rank=d_ctrl,
+                contact_transitive_rank=0,
+                precontact_observable_rank=0,
+                world_rank=d_ctrl,
+                holonomic_shadow_pruned_rank=holo_pruned,
+                ambient_dim=d_amb,
+                ctrl_mp_threshold=ctrl_diag.mp_threshold,
+                fisher_wachter_threshold=1.0,
+                impulse_cca_threshold=1.0,
+                fisher_contact_ratios_desc=(),
+                impulse_cca_r2_desc=(),
+                ctrl_snr_eigenvalues_desc=ctrl_diag.snr_eigenvalues_desc,
+            )
+            return uc.to(dtype=orig_dt), uc.to(dtype=orig_dt), empty_p, diag_empty
+
+        # Step 2: 3-Pass GL(d_rem)-Invariant IRLS Trimmed Free-Space Mask F vs Sparse Contact Events E
+        def _eval_free_space_residuals(
+            uc_cur: Tensor,
+            up_cur: Tensor,
+            mask_cur: Tensor,
+        ) -> tuple[Tensor, Tensor, Tensor, Tensor, Tensor, Tensor, Tensor, Tensor, Tensor, Tensor, Tensor]:
+            s0_c = z0c @ uc_cur
+            s1_c = z1c @ uc_cur
+            q0_c_raw = z0c @ up_cur
+            q1_c_raw = z1c @ up_cur
+            dq_c = q1_c_raw - q0_c_raw
+            ps0 = _build_od_ego_poly(s0_c)
+            ps1 = _build_od_ego_poly(s1_c)
+            ppair = torch.cat([ps0, ps1, u0c], dim=-1)
+            su_p = _build_od_ego_poly(torch.cat([s0_c, u0c], dim=-1))
+
+            nf_c = max(16, int(mask_cur.sum().item()))
+            su_f = su_p[mask_cur]
+            g_suf = (su_f.T @ su_f) / float(nf_c) + 1.0e-4 * torch.eye(
+                su_p.shape[1], device=z0.device, dtype=torch.float64
+            )
+            r_act_c = s1_c - su_p @ torch.linalg.solve(g_suf, (su_f.T @ s1_c[mask_cur]) / float(nf_c))
+            cov_rf = (r_act_c[mask_cur].T @ r_act_c[mask_cur]) / float(nf_c) + 1.0e-6 * torch.eye(
+                int(uc_cur.shape[1]), device=z0.device, dtype=torch.float64
+            )
+            chi2_a = (r_act_c * torch.linalg.solve(cov_rf, r_act_c.T).T).sum(dim=-1)
+
+            pp_f = ppair[mask_cur]
+            g_ppf = (pp_f.T @ pp_f) / float(nf_c) + 1.0e-4 * torch.eye(
+                ppair.shape[1], device=z0.device, dtype=torch.float64
+            )
+            dq_cl = dq_c - ppair @ torch.linalg.solve(g_ppf, (pp_f.T @ dq_c[mask_cur]) / float(nf_c))
+            dq_f = dq_cl[mask_cur] - dq_cl[mask_cur].mean(dim=0, keepdim=True)
+            cov_f = (dq_f.T @ dq_f) / float(nf_c)
+            ev_f, vc_f = torch.linalg.eigh(0.5 * (cov_f + cov_f.T))
+            fl_f = max(1.0e-7, 1.0e-6 * float(ev_f.max().item()))
+            mf_c = (vc_f * (1.0 / torch.sqrt(torch.clamp(ev_f, min=fl_f))).unsqueeze(0)) @ vc_f.T
+            chi2_q = ((dq_cl @ mf_c) ** 2).sum(dim=-1)
+            return s0_c, s1_c, q0_c_raw, q1_c_raw, ps0, ps1, r_act_c, dq_cl, mf_c, chi2_a, chi2_q
+
+        free_mask = torch.ones(n, device=z0.device, dtype=torch.bool)
+        q_trim = min(0.88, max(0.50, float(free_space_quantile)))
+        for _ in range(3):
+            s0, s1, q0, q1, phi_s0, phi_s1, r_act, dq_clean, mf, chi2_act, chi2_dq = _eval_free_space_residuals(
+                uc, u_perp, free_mask
+            )
+            score_joint = torch.maximum(
+                chi2_dq / (chi2_dq.median() + 1.0e-8),
+                chi2_act / (chi2_act.median() + 1.0e-8),
+            )
+            cand_mask = score_joint <= torch.quantile(score_joint, q_trim)
+            if int(cand_mask.sum().item()) >= 16:
+                free_mask = cand_mask
+
+        # Refine holonomic shear cancellation strictly on Free-Space F so contact recoil never tilts u_ctrl
+        if (d_j > d_init or d_j > m_act) and int(free_mask.sum().item()) >= 48:
+            u_unmixed_f, _ = _unmix_joint_gramian(free_mask)
+            uc = _orthonormal_cols_sign_canonical(u_unmixed_f[:, :d_ctrl])
+            u_full, _, _ = torch.linalg.svd(uc, full_matrices=True)
+            u_perp_all = u_full[:, d_ctrl:]
+            if ctc_quench_deadzone:
+                q0_raw = z0c @ u_perp_all
+                cov_q_state = (q0_raw.T @ q0_raw) / float(n)
+                ev_qs, vc_qs = torch.linalg.eigh(0.5 * (cov_q_state + cov_q_state.T))
+                act_qs = ev_qs > float(ctc_state_var_floor)
+                u_perp = (
+                    _orthonormal_cols_sign_canonical(u_perp_all @ vc_qs[:, act_qs])
+                    if bool(act_qs.any().item())
+                    else u_perp_all[:, :0]
+                )
+            else:
+                u_perp = u_perp_all
+            d_rem = int(u_perp.shape[1])
+            if d_rem > 0:
+                s0, s1, q0, q1, phi_s0, phi_s1, r_act, dq_clean, mf, chi2_act, chi2_dq = _eval_free_space_residuals(
+                    uc, u_perp, free_mask
+                )
+
+        f_ratios_tuple: tuple[float, ...] = ()
+        imp_r2_tuple: tuple[float, ...] = ()
+        wachter_f_edge = 1.0
+        r2_null = 1.0
+        u_ctc_64 = torch.zeros((d_amb, 0), device=z0.device, dtype=torch.float64)
+
+        if d_rem > 0 and n >= 48:
+            n_f = max(16, int(free_mask.sum().item()))
+            score_ev = torch.maximum(
+                chi2_dq / (chi2_dq.median() + 1.0e-8),
+                chi2_act / (chi2_act.median() + 1.0e-8),
+            )
+            n_above = int((score_ev > float(event_score_threshold)).sum().item())
+            min_ev = min(max(16, n // 10), max(8, n - 8))
+            max_ev = max(min_ev, min(n - 4, int(round(0.30 * n))))
+            k_ev = max(min_ev, min(max_ev, max(n_above, int(round(0.12 * n)))))
+            ev_idx = torch.topk(score_ev, k=k_ev, largest=True).indices
+
+            # Step 3: Fisher-Wachter Contact-to-Free Innovation Spectrum F_CTC = M_F Cov_E(dq_clean) M_F
+            dq_e = dq_clean[ev_idx] - dq_clean[ev_idx].mean(dim=0, keepdim=True)
+            cov_e = (dq_e.T @ dq_e) / float(k_ev)
+            f_mat = mf @ cov_e @ mf
+            f_asc, vf_asc = torch.linalg.eigh(0.5 * (f_mat + f_mat.T))
+            f_desc = torch.clamp(torch.flip(f_asc, dims=[0]), min=0.0)
+            vf_desc = torch.flip(vf_asc, dims=[1])
+            f_ratios_tuple = tuple(float(v) for v in f_desc.tolist())
+
+            bulk_floor = min(2.4, max(1.0, float(torch.quantile(f_desc, 0.25).item())))
+            c_e = min(0.75, math.sqrt(float(d_rem) / max(float(k_ev), 16.0)))
+            c_f = min(0.65, math.sqrt(float(d_rem) / max(float(n_f), 32.0)))
+            wachter_f_edge = float(fisher_wachter_safety) * bulk_floor * (((1.0 + c_e) / max(1.0 - c_f, 0.25)) ** 2)
+            n_cand = int((f_desc > wachter_f_edge).sum().item())
+
+            # Step 4: Full-Sample Canonical Actuator-Impulse Unmixing & Free-Space State Persistence
+            if n_cand > 0:
+                ds = s1 - s0
+                s_x_u = (s0.unsqueeze(-1) * u0c.unsqueeze(1)).reshape(n, -1)
+                psi_parts = [u0c, ds, r_act, s_x_u]
+                n_quad_s = (d_ctrl * (d_ctrl + 1)) // 2
+                if n >= max(128, 6 * (sum(p.shape[1] for p in psi_parts) + n_quad_s * m_act)):
+                    quad_s = torch.cat(
+                        [s0[:, i : i + 1] * s0[:, j : j + 1] for i in range(d_ctrl) for j in range(i, d_ctrl)],
+                        dim=-1,
+                    )
+                    quad_s = quad_s - quad_s.mean(dim=0, keepdim=True)
+                    psi_parts.append((quad_s.unsqueeze(-1) * u0c.unsqueeze(1)).reshape(n, -1))
+                psi_all = torch.cat(psi_parts, dim=-1)
+                psi_all = psi_all - psi_all.mean(dim=0, keepdim=True)
+                g_psi = (psi_all.T @ psi_all) / float(n) + 1.0e-4 * torch.eye(
+                    psi_all.shape[1], device=z0.device, dtype=torch.float64
+                )
+
+                w_cand = mf @ vf_desc[:, :n_cand]  # [d_rem, n_cand]
+                y_all = dq_clean @ w_cand
+                y_all = y_all - y_all.mean(dim=0, keepdim=True)
+                cov_yy = (y_all.T @ y_all) / float(n) + 1.0e-7 * torch.eye(
+                    n_cand, device=z0.device, dtype=torch.float64
+                )
+                ev_y, vc_y = torch.linalg.eigh(0.5 * (cov_yy + cov_yy.T))
+                my_inv_sqrt = (vc_y * (1.0 / torch.sqrt(torch.clamp(ev_y, min=1.0e-9))).unsqueeze(0)) @ vc_y.T
+                y_hat_all = psi_all @ torch.linalg.solve(g_psi, (psi_all.T @ y_all) / float(n))
+                cov_yhat = (y_hat_all.T @ y_hat_all) / float(n)
+                cca_imp = my_inv_sqrt @ cov_yhat @ my_inv_sqrt
+                r2_asc, vr_asc = torch.linalg.eigh(0.5 * (cca_imp + cca_imp.T))
+                r2_imp_desc = torch.clamp(torch.flip(r2_asc, dims=[0]), min=0.0, max=1.0)
+                vr_desc = torch.flip(vr_asc, dims=[1])
+                imp_r2_tuple = tuple(float(v) for v in r2_imp_desc.tolist())
+                w_unmixed_cand = w_cand @ (my_inv_sqrt @ vr_desc)
+
+                p_c = min(0.45, float(n_cand) / max(float(n), 32.0))
+                q_c = min(0.45, float(psi_all.shape[1]) / max(float(n), 32.0))
+                wachter_cca = (math.sqrt(p_c * (1.0 - q_c)) + math.sqrt(q_c * (1.0 - p_c))) ** 2
+                r2_null = min(0.85, float(impulse_cca_safety) * wachter_cca)
+
+                g_p0 = (phi_s0.T @ phi_s0) / float(n) + 1.0e-4 * torch.eye(
+                    phi_s0.shape[1], device=z0.device, dtype=torch.float64
+                )
+                w_p0 = torch.linalg.solve(g_p0, (phi_s0.T @ q0) / float(n))
+                q0_c = q0 - phi_s0 @ w_p0
+                q1_c = q1 - phi_s1 @ w_p0
+
+                verified_cols: list[Tensor] = []
+                for j in range(n_cand):
+                    if len(verified_cols) >= cap - d_ctrl:
+                        break
+                    r2_imp = float(r2_imp_desc[j].item())
+                    wj_q = w_unmixed_cand[:, j : j + 1]
+                    qj0 = q0_c[free_mask] @ wj_q
+                    qj1 = q1_c[free_mask] @ wj_q
+                    qj0 = qj0 - qj0.mean()
+                    qj1 = qj1 - qj1.mean()
+                    den_p = float(((qj0 ** 2).sum() * (qj1 ** 2).sum()).item()) + 1.0e-12
+                    persist_r2 = float((qj0 * qj1).sum().item() ** 2) / den_p
+                    if r2_imp > r2_null and persist_r2 > float(min_free_persistence_r2):
+                        verified_cols.append(wj_q)
+
+                if verified_cols:
+                    u_ctc_raw = u_perp @ torch.cat(verified_cols, dim=1)
+                    u_ctc_orth = u_ctc_raw - uc @ (uc.T @ u_ctc_raw)
+                    u_ctc_64 = _orthonormal_cols_sign_canonical(u_ctc_orth)
+
+        d_ctc = int(u_ctc_64.shape[1])
+
+        # Step 5: Optional backward-compatible pre-contact observability union (Theorem 12 superset)
+        # Evaluated strictly on ego-holonomy-cleaned persistent coordinates so curved shadows never enter!
+        u_obs_64 = torch.zeros((d_amb, 0), device=z0.device, dtype=torch.float64)
+        if include_precontact_observability and (d_ctrl + d_ctc) < cap:
+            u_base = _orthonormal_cols_sign_canonical(torch.cat([uc, u_ctc_64], dim=1)) if d_ctc > 0 else uc
+            d_base = int(u_base.shape[1])
+            if d_base < d_amb:
+                ub_full, _, _ = torch.linalg.svd(u_base, full_matrices=True)
+                u_rem_all = ub_full[:, d_base:]
+                qr0 = z0c @ u_rem_all
+                qr1 = z1c @ u_rem_all
+                s0_b = z0c @ uc
+                s1_b = z1c @ uc
+                ps0_b = _build_od_ego_poly(s0_b)
+                ps1_b = _build_od_ego_poly(s1_b)
+                g_psb = (ps0_b.T @ ps0_b) / float(n) + 1.0e-4 * torch.eye(
+                    ps0_b.shape[1], device=z0.device, dtype=torch.float64
+                )
+                w_psb = torch.linalg.solve(g_psb, (ps0_b.T @ qr0) / float(n))
+                qr0_c = qr0 - ps0_b @ w_psb
+                qr1_c = qr1 - ps1_b @ w_psb
+
+                if obs_targets is not None:
+                    ot64 = obs_targets.detach().to(device=z0.device, dtype=torch.float64)
+                    behav = torch.cat([u0c, ot64 - ot64.mean(dim=0, keepdim=True)], dim=-1)
+                else:
+                    behav = u0c
+                y_obs = behav - ps0_b @ torch.linalg.solve(g_psb, (ps0_b.T @ behav) / float(n))
+                y_obs = y_obs - y_obs.mean(dim=0, keepdim=True)
+                cov_yo = (y_obs.T @ y_obs) / float(n)
+                ev_yo, vc_yo = torch.linalg.eigh(0.5 * (cov_yo + cov_yo.T))
+                act_yo = ev_yo > max(1.0e-6, 0.03 * (float(ev_yo.max().item()) if ev_yo.numel() > 0 else 0.0))
+                p_yo = int(act_yo.sum().item())
+
+                cov_qr = (qr0_c.T @ qr0_c) / float(n)
+                ev_qr, vc_qr = torch.linalg.eigh(0.5 * (cov_qr + cov_qr.T))
+                fl_qr = max(0.035 if not ctc_quench_deadzone else 0.14, 0.015 * float(ev_qr.max().item()))
+                act_qr = ev_qr > (float(ctc_state_var_floor) if ctc_quench_deadzone else 1.0e-5)
+                d_rem_o = int(act_qr.sum().item())
+
+                if p_yo > 0 and d_rem_o > 0:
+                    yo_w = (y_obs @ vc_yo[:, act_yo]) / torch.sqrt(torch.clamp(ev_yo[act_yo], min=1.0e-8)).unsqueeze(0)
+                    ev_qra = ev_qr[act_qr]
+                    vc_qra = vc_qr[:, act_qr]
+                    inv_sq_qr = 1.0 / torch.sqrt(torch.clamp(ev_qra, min=fl_qr))
+                    if ctc_quench_deadzone:
+                        inv_sq_qr = torch.clamp(ev_qra / max(fl_qr, 1.0e-12), 0.0, 1.0) * inv_sq_qr
+                    mqr_sub = vc_qra * inv_sq_qr.unsqueeze(0)  # [d_rem_full, d_rem_o]
+                    qr_w = qr0_c @ mqr_sub  # [n, d_rem_o]
+                    g_qo = (qr_w.T @ yo_w) / float(n)
+                    r2_o, vo = torch.linalg.eigh(0.5 * (g_qo @ g_qo.T + (g_qo @ g_qo.T).T))
+                    r2_o_desc = torch.flip(r2_o, dims=[0])
+                    vo_desc = torch.flip(vo, dims=[1])
+                    tw_pad = 0.0 if obs_targets is not None else 1.15
+                    mp_o = min(
+                        0.85,
+                        float(obs_mp_safety)
+                        * (
+                            ((math.sqrt(float(d_rem_o)) + math.sqrt(float(p_yo)) + tw_pad) ** 2)
+                            / max(float(n - d_base), 20.0)
+                        ),
+                    )
+                    n_o_cand = int((r2_o_desc > mp_o).sum().item())
+                    obs_cols: list[Tensor] = []
+                    for j in range(n_o_cand):
+                        if len(obs_cols) >= cap - (d_ctrl + d_ctc):
+                            break
+                        wj_o = mqr_sub @ vo_desc[:, j : j + 1]
+                        qo0 = qr0_c @ wj_o
+                        qo1 = qr1_c @ wj_o
+                        qo0 = qo0 - qo0.mean()
+                        qo1 = qo1 - qo1.mean()
+                        den_o = float(((qo0 ** 2).sum() * (qo1 ** 2).sum()).item()) + 1.0e-12
+                        pers_o = float((qo0 * qo1).sum().item() ** 2) / den_o
+                        if obs_targets is not None or pers_o >= 0.40:
+                            obs_cols.append(wj_o)
+                    if obs_cols:
+                        u_obs_raw = u_rem_all @ torch.cat(obs_cols, dim=1)
+                        u_obs_orth = u_obs_raw - u_base @ (u_base.T @ u_obs_raw)
+                        u_obs_64 = _orthonormal_cols_sign_canonical(u_obs_orth)
+
+        d_obs = int(u_obs_64.shape[1])
+        if (d_ctc + d_obs) > 0:
+            u_pass_parts = [p for p in (u_ctc_64, u_obs_64) if p.shape[1] > 0]
+            u_passive_64 = _orthonormal_cols_sign_canonical(torch.cat(u_pass_parts, dim=1))
+            u_world_64 = _orthonormal_cols_sign_canonical(torch.cat([uc, u_passive_64], dim=1))
+
+            # Cleanly factor u_world into pure free-space motor-actuated ego state u_ctrl vs passive objects
+            # u_passive so sparse contact hits never tilt u_ctrl toward tabletop manipulands (span(u_world) invariant!)
+            d_w = int(u_world_64.shape[1])
+            dp_move = ((z1c - z0c) @ u_passive_64).pow(2).sum(dim=-1)
+            free_w_mask = free_mask & (dp_move <= torch.quantile(dp_move, 0.72))
+            if int(free_w_mask.sum().item()) < max(32, 2 * d_w + m_act):
+                free_w_mask = free_mask
+            n_free_fac = int(free_w_mask.sum().item())
+            if d_ctc > 0 and n_free_fac >= max(32, 2 * d_w + m_act):
+                sw0 = (z0c @ u_world_64)[free_w_mask]
+                sw1 = (z1c @ u_world_64)[free_w_mask]
+                uf_std = u_std[free_w_mask]
+                sw0 = sw0 - sw0.mean(dim=0, keepdim=True)
+                sw1 = sw1 - sw1.mean(dim=0, keepdim=True)
+                uf_std = uf_std - uf_std.mean(dim=0, keepdim=True)
+                reg_w = torch.cat([sw0, uf_std], dim=-1)
+                g_w = (reg_w.T @ reg_w) / float(n_free_fac) + 1.0e-5 * torch.eye(
+                    reg_w.shape[1], device=z0.device, dtype=torch.float64
+                )
+                w_wf = torch.linalg.solve(g_w, (reg_w.T @ sw1) / float(n_free_fac))
+                a_wf = w_wf[:d_w, :].T
+                b_wf = w_wf[d_w:, :].T
+                res_wf = sw1 - reg_w @ w_wf
+                cov_rwf = (res_wf.T @ res_wf) / float(n_free_fac) + 1.0e-6 * torch.eye(
+                    d_w, device=z0.device, dtype=torch.float64
+                )
+                ev_rw, vc_rw = torch.linalg.eigh(0.5 * (cov_rwf + cov_rwf.T))
+                fl_rw = max(1.0e-6, 0.45 * float(ev_rw.max().item()))
+                mr_wf = (vc_rw * (1.0 / torch.sqrt(torch.clamp(ev_rw, min=fl_rw))).unsqueeze(0)) @ vc_rw.T
+                w_hwf = torch.zeros((d_w, d_w), device=z0.device, dtype=torch.float64)
+                cur_wf = b_wf
+                for _ in range(max(1, int(horizon))):
+                    w_hwf = w_hwf + (cur_wf @ cur_wf.T)
+                    cur_wf = a_wf @ cur_wf
+                w_snr_wf = mr_wf @ w_hwf @ mr_wf
+                _, vc_wf = torch.linalg.eigh(0.5 * (w_snr_wf + w_snr_wf.T))
+                v_fac = mr_wf @ torch.flip(vc_wf, dims=[1])
+                u_world_rot = _orthonormal_cols_sign_canonical(u_world_64 @ v_fac)
+                uc = u_world_rot[:, :d_ctrl]
+                u_passive_64 = u_world_rot[:, d_ctrl:]
+                u_world_64 = u_world_rot
+        else:
+            u_passive_64 = torch.zeros((d_amb, 0), device=z0.device, dtype=torch.float64)
+            u_world_64 = uc
+
+        ctc_diag = ContactTransitiveDiagnostics(
+            controllable_rank=d_ctrl,
+            contact_transitive_rank=d_ctc,
+            precontact_observable_rank=d_obs,
+            world_rank=int(u_world_64.shape[1]),
+            holonomic_shadow_pruned_rank=holo_pruned,
+            ambient_dim=d_amb,
+            ctrl_mp_threshold=ctrl_diag.mp_threshold,
+            fisher_wachter_threshold=float(wachter_f_edge),
+            impulse_cca_threshold=float(r2_null),
+            fisher_contact_ratios_desc=f_ratios_tuple,
+            impulse_cca_r2_desc=imp_r2_tuple,
+            ctrl_snr_eigenvalues_desc=ctrl_diag.snr_eigenvalues_desc,
+        )
+
+    return (
+        u_world_64.to(dtype=orig_dt),
+        uc.to(dtype=orig_dt),
+        u_passive_64.to(dtype=orig_dt),
+        ctc_diag,
     )
 
 

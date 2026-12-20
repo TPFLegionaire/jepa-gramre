@@ -1,4 +1,4 @@
-"""Deterministic Paper #2 (`jepa-gramreg v1.0.1`) Academic Preprint PDF Compiler.
+"""Deterministic Paper #2 (`jepa-gramreg v1.1.0`) Academic Preprint PDF Compiler.
 
 Reads authoritative verified benchmark artifacts (`results/*.json`), machine-checked Lean 4.36.0
 kernel declarations (`lean/declarations.tsv`), and high-DPI benchmark cards (`docs/assets/card*.png`),
@@ -51,6 +51,7 @@ def build_html_manuscript() -> str:
     v07 = _load_json("v07_gramian_curiosity_results.json")
     v09 = _load_json("v09_lerobot_benchmark_results.json")
     v10 = _load_json("v10_kalman_benchmark_results.json")
+    v11 = _load_json("v11_contact_transitive_results.json")
 
     decl_rows = []
     for ln in (REPO_ROOT / "lean" / "declarations.tsv").read_text(encoding="utf-8").splitlines()[1:]:
@@ -78,12 +79,16 @@ def build_html_manuscript() -> str:
     b10a = v10["benchmark_a_16d_precontact_2stage_pick_insert"]
     b10b = v10["benchmark_b_closedloop_lerobot_pusht"]
 
+    b11a = v11["benchmark_a_16d_9way_random_play"]
+    b11b = v11["benchmark_b_dinov2_random_play_pusht"]
+
     img_c7 = _b64_png("card7_v04_chen_escape_and_5seed_atlas.png")
     img_c8 = _b64_png("card8_v05_community_benchmarks.png")
     img_c10 = _b64_png("card10_v06_subspace_flow.png")
     img_c11 = _b64_png("card11_v07_gramian_curiosity.png")
     img_c12 = _b64_png("card12_v09_lerobot_benchmarks.png")
     img_c13 = _b64_png("card13_v10_kalman_minimal_realization.png")
+    img_c14 = _b64_png("card14_v11_contact_transitive_9way.png")
 
     lean_tr_html = "\n".join(
         f"<tr><td><code>{t}</code></td><td><code>lean/{f}</code></td><td><code>{d}</code></td><td><code>{a}</code></td></tr>"
@@ -94,7 +99,7 @@ def build_html_manuscript() -> str:
 <html lang="en">
 <head>
 <meta charset="utf-8" />
-<title>Kalman Minimal-Realization World Models: Subspace Flow, Noisy-TV Curiosity, and LeRobot Control in JEPAs</title>
+<title>Contact-Transitive and Kalman Minimal-Realization World Models: Escaping Background Collapse, Symmetric Bifurcations, Noisy-TV Traps, Pre-Contact Blindness, and Ego-Shadow Illusions in JEPAs</title>
 <style>
   @page {{
     size: A4;
@@ -222,11 +227,11 @@ def build_html_manuscript() -> str:
 </head>
 <body>
 
-<h1>Kalman Minimal-Realization World Models: Escaping Background Collapse, Symmetric Bifurcations, Noisy-TV Traps, and Pre-Contact Blindness in Action-Conditioned JEPAs</h1>
+<h1>Contact-Transitive and Kalman Minimal-Realization World Models: Escaping Background Collapse, Symmetric Bifurcations, Noisy-TV Traps, Pre-Contact Blindness, and Ego-Shadow Illusions in JEPAs</h1>
 
 <div class="authors">
   <strong>Manuel Boissiere</strong> (Independent Researcher, United Kingdom · ORCID: 0009-0002-8942-9091)<br/>
-  Preprint Technical Report for <code>jepa-gramreg v1.0.1</code> · December 19, 2026
+  Preprint Technical Report for <code>jepa-gramreg v1.1.0</code> · December 20, 2026
 </div>
 
 <div class="meta-links">
@@ -238,22 +243,22 @@ def build_html_manuscript() -> str:
 
 <div class="abstract-box">
   <div class="abstract-title">Abstract</div>
-  Joint-Embedding Predictive Architectures (JEPAs) prevent representation collapse via isotropic covariance penalties (<code>VICReg</code>, <code>SIGReg</code>) that force unit variance across all <i>D</i> latent axes. In Paper #1 (<code>v0.1.0</code>, Zenodo <code>10.5281/zenodo.25316851</code>), we proved that isotropic whitening attenuates unstable controllable modes exponentially with horizon <i>H</i> and introduced <code>Balanced-GramReg</code>. However, scaling self-supervised world models to multi-room exploration, contact-rich manipulation, pretrained Vision Transformers (<code>DINOv2</code>/<code>DINOv3</code>), and multi-episode Hugging Face <code>LeRobot</code> robot-arm datasets exposes six additional failure modes: (1) slow-background global optima (<code>arXiv:2612.26987</code>) and multi-dimensional background variance dominance in <code>SIGReg + IDM</code> models; (2) spatial dilution of thin manipulators under <code>1x1 AvgPool</code> token readouts; (3) deterministic L2 midpoint collapse across symmetric contact bifurcations; (4) Noisy-TV addiction during online curiosity-driven data collection; (5) dependence on oracle controllable rank hints and drifting subspace visitation frames; and (6) pre-contact passive-object blindness, where resting tabletop targets (pegs, sockets, or blocks prior to gripper contact) have zero immediate motor derivative (<i>B<sub>z</sub> = 0</i>) and are quenched alongside background clutter by pure Controllability-Gramian masking.
+  Joint-Embedding Predictive Architectures (JEPAs) prevent representation collapse via isotropic covariance penalties (<code>VICReg</code>, <code>SIGReg</code>) that force unit variance across all <i>D</i> latent axes. In Paper #1 (<code>v0.1.0</code>, Zenodo <code>10.5281/zenodo.25316851</code>), we proved that isotropic whitening attenuates unstable controllable modes exponentially with horizon <i>H</i> and introduced <code>Balanced-GramReg</code>. However, scaling self-supervised world models to multi-room exploration, contact-rich manipulation, pretrained Vision Transformers (<code>DINOv2</code>/<code>DINOv3</code>), Hugging Face <code>LeRobot</code> datasets, and reward-free random play exposes seven additional failure modes: (1) slow-background global optima (<code>arXiv:2612.26987</code>) and multi-dimensional background dominance in <code>SIGReg + IDM</code> models; (2) spatial dilution of thin manipulators under <code>1x1 AvgPool</code> readouts; (3) deterministic L2 midpoint collapse across symmetric contact bifurcations; (4) Noisy-TV addiction during online curiosity-driven data collection; (5) dependence on oracle controllable rank hints; (6) pre-contact passive-object blindness (<i>B<sub>z</sub> = 0</i> prior to grasp); and (7) reward-free random-play object blindness and holonomic ego-shadow illusions, where passive objects bumped on only 5-17% of undirected play steps lack policy observability (<i>O<sub>H</sub> = 0</i>) while curved overhead-lamp cast shadows move on 100% of motor steps and reverse under shifted illumination.
   <br/><br/>
-  We present <code>jepa-gramreg v1.0.1</code>, unifying 12 machine-checked Lean 4.36.0 theorems (<code>0 sorry</code>, <code>0</code> custom axioms) with modular PyTorch layers that resolve each failure mode. Across 5 random seeds (<code>11, 23, 37, 53, 71</code>) on an NVIDIA RTX 3090, <code>SupplyCoupledBalancedGramReg</code> escapes the 10,000-background persistence trap (<code>{b04a["mean_shifted_bg_acc_pct"]["gramreg_v04_supply_idm"]:.1f}%</code> vs <code>{b04a["mean_shifted_bg_acc_pct"]["lewm_sigreg"]:.2f}%</code> <code>LeWM</code> and <code>{b04a["mean_shifted_bg_acc_pct"]["a2_jepa_sigreg_idm"]:.2f}%</code> <code>A2-JEPA</code>) and achieves <code>100.0%</code> <code>5/5</code>-seed 180-degree RGB swing-up; <code>DINOv2ControlAdapter</code> lifts 3D MuJoCo <code>reacher-easy</code> shifted-background reach <code>5.0x</code> over <code>SIGReg</code> (<code>{b05_rc["mean_target_reach_pct"]["v05_gramreg"]:.1f}%</code> vs <code>{b05_rc["mean_target_reach_pct"]["sigreg"]:.1f}%</code>); <code>GramianSubspaceFlowPredictor</code> resolves bimodal <code>PushT</code> docking (<code>{b06b["mean_dual_dock_iou_pct"]["subspace_flow_gramreg_v06"]:.1f}%</code> vs <code>{b06b["mean_dual_dock_iou_pct"]["det_l2_gramreg_v05"]:.1f}%</code> deterministic L2 IoU, <code>0.00000</code> nullspace noise); <code>GramianCuriosityExplorer</code> reaches <code>{b07b["mean_downstream_visual_reach_pct"]["gramian_curiosity_v07"]:.1f}% &plusmn; {b07b["std_downstream_visual_reach_pct"]["gramian_curiosity_v07"]:.1f}%</code> shifted-background visual arena goals vs <code>{b07b["mean_downstream_visual_reach_pct"]["ambient_curiosity"]:.1f}%</code> ambient curiosity; <code>LeRobotGramRegWorldModel</code> cuts background nuisance <code>12.2x</code> below a matched <code>Spotlight + SIGReg</code> ablation on real recorded <code>lerobot/pusht_image</code> (<code>{b09a["mean_paired_background_nuisance_pct"]["lerobot_gramreg_v09"]:.1f}%</code> vs <code>{b09a["mean_paired_background_nuisance_pct"]["dinov2_spotlight_sigreg_ablation"]:.1f}%</code>, <code>{b09a["mean_shifted_bg_latent_mpc_top1_pct"]["lerobot_gramreg_v09"]:.1f}%</code> vs <code>{b09a["mean_shifted_bg_latent_mpc_top1_pct"]["dinov2_avgpool_sigreg"]:.1f}%</code> <code>LeWM</code> Top-1); and <code>KalmanMinimalGramReg</code> (<code>W<sub>H</sub> + O<sub>H</sub></code> duality) recovers exact <code>2 + 4 = 6</code> task rank across all 5 seeds on pre-contact 2-stage Pick-and-Insert (<code>{b10a["mean_2stage_pick_insert_success_pct"]["v10_kalman_minimal_realization"]:.1f}% &plusmn; {b10a["std_2stage_pick_insert_success_pct"]["v10_kalman_minimal_realization"]:.1f}%</code> vs <code>{b10a["mean_2stage_pick_insert_success_pct"]["v09_pure_controllability"]:.1f}%</code> pure <code>W<sub>H</sub></code> and <code>{b10a["mean_2stage_pick_insert_success_pct"]["isotropic_sigreg_idm"]:.1f}%</code> <code>SIGReg + IDM</code>, <code>1.2%</code> vs <code>91.8%</code> background nuisance) while reaching <code>{b10b["mean_closedloop_goal_iou_pct"]["v10_lerobot_kalman_minimal"]:.1f}% &plusmn; {b10b["std_closedloop_goal_iou_pct"]["v10_lerobot_kalman_minimal"]:.1f}%</code> closed-loop <code>DINOv2</code> <code>PushT</code> polygon IoU (vs <code>{b10b["mean_closedloop_goal_iou_pct"]["spotlight_sigreg_idm"]:.1f}%</code> <code>Spotlight + SIGReg</code>, <code>{b10b["mean_closedloop_goal_iou_pct"]["lewm_avgpool_sigreg"]:.1f}%</code> <code>LeWM</code>, and <code>{b10b["mean_closedloop_goal_iou_pct"]["v09_lerobot_pure_ctrl"]:.1f}%</code> 1-step pusher-only <code>W<sub>H</sub></code>, lifting resting block subspace <i>R<sup>2</sup></i> from <code>-0.030</code> to <code>+0.258</code> at <code>4.8%</code> shifted-room nuisance).
+  We present <code>jepa-gramreg v1.1.0</code>, unifying 13 machine-checked Lean 4.36.0 theorems (<code>0 sorry</code>, <code>0</code> custom axioms) with modular PyTorch layers that resolve each failure mode. Across 5 random seeds (<code>11, 23, 37, 53, 71</code>) on an NVIDIA RTX 3090: <code>SupplyCoupledBalancedGramReg</code> escapes the 10,000-background persistence trap (<code>{b04a["mean_shifted_bg_acc_pct"]["gramreg_v04_supply_idm"]:.1f}%</code> vs <code>{b04a["mean_shifted_bg_acc_pct"]["lewm_sigreg"]:.2f}%</code> <code>LeWM</code> and <code>{b04a["mean_shifted_bg_acc_pct"]["a2_jepa_sigreg_idm"]:.2f}%</code> <code>A2-JEPA</code>) and achieves <code>100.0%</code> <code>5/5</code>-seed 180-degree RGB swing-up; <code>DINOv2ControlAdapter</code> lifts 3D MuJoCo <code>reacher-easy</code> shifted-background reach <code>5.0x</code> over <code>SIGReg</code> (<code>{b05_rc["mean_target_reach_pct"]["v05_gramreg"]:.1f}%</code> vs <code>{b05_rc["mean_target_reach_pct"]["sigreg"]:.1f}%</code>); <code>GramianSubspaceFlowPredictor</code> resolves bimodal <code>PushT</code> docking (<code>{b06b["mean_dual_dock_iou_pct"]["subspace_flow_gramreg_v06"]:.1f}%</code> vs <code>{b06b["mean_dual_dock_iou_pct"]["det_l2_gramreg_v05"]:.1f}%</code> deterministic L2 IoU, <code>0.00000</code> nullspace noise); <code>GramianCuriosityExplorer</code> reaches <code>{b07b["mean_downstream_visual_reach_pct"]["gramian_curiosity_v07"]:.1f}% &plusmn; {b07b["std_downstream_visual_reach_pct"]["gramian_curiosity_v07"]:.1f}%</code> shifted-background visual arena goals vs <code>{b07b["mean_downstream_visual_reach_pct"]["ambient_curiosity"]:.1f}%</code> ambient curiosity; <code>LeRobotGramRegWorldModel</code> cuts background nuisance <code>12.2x</code> below a matched <code>Spotlight + SIGReg</code> ablation on <code>lerobot/pusht_image</code> (<code>{b09a["mean_paired_background_nuisance_pct"]["lerobot_gramreg_v09"]:.1f}%</code> vs <code>{b09a["mean_paired_background_nuisance_pct"]["dinov2_spotlight_sigreg_ablation"]:.1f}%</code>, <code>{b09a["mean_shifted_bg_latent_mpc_top1_pct"]["lerobot_gramreg_v09"]:.1f}%</code> vs <code>{b09a["mean_shifted_bg_latent_mpc_top1_pct"]["dinov2_avgpool_sigreg"]:.1f}%</code> <code>LeWM</code> Top-1); <code>KalmanMinimalGramReg</code> recovers exact <code>2 + 4 = 6</code> task rank on goal-directed pre-contact Pick-and-Insert (<code>{b10a["mean_2stage_pick_insert_success_pct"]["v10_kalman_minimal_realization"]:.1f}%</code> vs <code>{b10a["mean_2stage_pick_insert_success_pct"]["v09_pure_controllability"]:.1f}%</code> pure <code>W<sub>H</sub></code>); and <code>ContactTransitiveGramReg</code> (<code>CTC-JEPA</code>, Theorem 13) beats 8 contemporary JEPA families (<code>LeWM</code>, <code>SADL</code>, <code>MotionJEPA</code>, <code>LpWM</code>, <code>Slow SVReg</code>, <code>SMWM</code>, <code>CF-JEPA</code>, and <code>v1.0.1</code>) on 100% reward-free random play, reaching <code>{b11a["mean_2obj_shifted_room_success_pct"]["v110_contact_transitive"]:.1f}% &plusmn; {b11a["std_2obj_shifted_room_success_pct"]["v110_contact_transitive"]:.1f}%</code> 2-object sequential reach under flipped lighting (vs <code>0.0%-0.6%</code> across all 8 baselines, passive-object <i>R<sup>2</sup></i> = <code>{b11a["mean_passive_objects_r2"]["v110_contact_transitive"]:.3f}</code>, <code>{b11a["mean_shifted_room_and_lamp_nuisance_pct"]["v110_contact_transitive"]:.1f}%</code> nuisance) and leading off-axis <code>DINOv2-S/14</code> random-play closed-loop <code>PushT</code> (<code>{b11b["mean_closedloop_goal_iou_pct"]["v110_contact_transitive"]:.1f}% &plusmn; {b11b["std_closedloop_goal_iou_pct"]["v110_contact_transitive"]:.1f}%</code> IoU, resting T-block <i>R<sup>2</sup></i> = <code>{b11b["mean_subspace_resting_block_r2"]["v110_contact_transitive"]:.3f}</code>).
 </div>
 
 <h2>1. Introduction and scope separation</h2>
 <p>
-Self-supervised world models learn compact state representations directly from high-dimensional observations by predicting future latent embeddings rather than reconstructing raw camera pixels (Assran et al., 2023; Zhou et al., 2024; Terver et al., 2026; Maes et al., 2026). While isotropic variance-covariance regularization (Balestriero and LeCun, 2025) provides a clean closed-form safeguard against constant collapse for static recognition, closed-loop robotic control imposes asymmetric geometric requirements on the latent manifold.
+Self-supervised world models learn compact state representations directly from high-dimensional observations by predicting future latent embeddings rather than reconstructing raw camera pixels (Assran et al., 2023; Zhou et al., 2024; Sobal et al., 2025; Terver et al., 2026; Maes et al., 2026). While isotropic variance-covariance regularization (Balestriero and LeCun, 2025) and recent non-isotropic, sparse, slowness, displacement, or pure inverse-dynamics formulations (Ivashkov et al., 2026; Kuang et al., 2026; Karmann et al., 2026; Zoabi et al., 2026; Byrd et al., 2026; Das and Chaudhari, 2026; Ren et al., 2026) mitigate constant collapse, closed-loop robotic control under visual clutter, passive multi-object contact, and ego-motion cast shadows imposes strict system-theoretic identifiability constraints.
 </p>
 <p>
-Following strict epistemic separation between formal verification and non-convex empirical deep learning, Section 2 summarizes all 12 kernel-checked Lean 4.36.0 theorems (compiled under <code>-DwarningAsError=true</code> with zero external Mathlib dependencies, zero <code>sorry</code> tokens, zero <code>native_decide</code> calls, and only core <code>propext</code> and <code>Quot.sound</code> axioms). Sections 3 through 6 report deterministic 5-seed empirical benchmarks (seeds <code>11, 23, 37, 53, 71</code>) on PyTorch 2.x, Meta <code>DINOv2-S/14</code> (<code>Apache-2.0</code>), MuJoCo <code>dm_control</code>, <code>pymunk</code> contact physics, and real recorded human-teleoperated Hugging Face <code>LeRobot</code> Parquet datasets. Section 7 documents residual limitations.
+Following strict epistemic separation between formal verification and non-convex empirical deep learning, Section 2 summarizes all 13 kernel-checked Lean 4.36.0 theorems (compiled under <code>-DwarningAsError=true</code> with zero external Mathlib dependencies, zero <code>sorry</code> tokens, zero <code>native_decide</code> calls, and only core <code>propext</code> and <code>Quot.sound</code> axioms). Sections 3 through 7 report deterministic 5-seed empirical benchmarks (seeds <code>11, 23, 37, 53, 71</code>) on PyTorch 2.x, Meta <code>DINOv2-S/14</code> (<code>Apache-2.0</code>), MuJoCo <code>dm_control</code>, <code>pymunk</code> contact physics, and official Hugging Face <code>LeRobot</code> Parquet datasets. Section 8 documents residual limitations.
 </p>
 
-<h2>2. Machine-checked formal foundations (Lean 4.36.0, Theorems 1 to 12)</h2>
+<h2>2. Machine-checked formal foundations (Lean 4.36.0, Theorems 1 to 13)</h2>
 <p>
-Table 1 lists the 10 verified top-level Lean proof declarations covering Theorems 1 through 12 in <code>lean/declarations.tsv</code>, audited automatically in continuous integration by <code>scripts/verify_lean_zero_sorry.py</code>.
+Table 1 lists the 11 verified top-level Lean proof declarations covering Theorems 1 through 13 in <code>lean/declarations.tsv</code>, audited automatically in continuous integration by <code>scripts/verify_lean_zero_sorry.py</code>.
 </p>
 
 <table>
@@ -270,14 +275,15 @@ Table 1 lists the 10 verified top-level Lean proof declarations covering Theorem
   </tbody>
 </table>
 
-<h3>Key algebraic results added since v0.1.0 (Theorems 4 through 12)</h3>
+<h3>Key algebraic results added since v0.1.0 (Theorems 4 through 13)</h3>
 <ul>
-  <li><strong>Topological pocket blindness &amp; block-sum drift diagnosis (Theorems 4 and 5, <code>v0.2.0</code>):</strong> Inside any open cul-de-sac pocket prior to wall contact, 1-step forward-inverse discrepancy vanishes identically while Euclidean distance shrinks toward the trap. Over <i>k &ge; 2</i> steps, per-step inverse dynamics fails under zero-sum action perturbations <i>(a<sub>1</sub> + &delta;, a<sub>2</sub> - &delta;)</i>, whereas identifiable action block-sums isolate external physical force drift from visual OOD shifts.</li>
+  <li><strong>Identifiable block-sum drift diagnosis during hierarchical waypoint tracking (Theorems 4 and 5, <code>v0.2.0</code>):</strong> While hierarchical JEPA subgoal and graph planning is established in prior literature (<code>H-JEPA</code> <code>arXiv:2610.06805</code>; <code>JEPA-CTS</code> <code>arXiv:2612.09657</code>; <code>Short Hops, Long Plans</code> <code>arXiv:2612.11606</code>; <code>LeShell</code> <code>arXiv:2612.27309</code>; <code>Preplay</code> <code>arXiv:2612.21260</code>), Theorems 4 and 5 prove that 1-step forward-inverse gates vanish inside open dead-end pockets prior to wall contact and per-step inverse dynamics is unidentifiable under zero-sum perturbations <i>(a<sub>1</sub> + &delta;, a<sub>2</sub> - &delta;)</i>, whereas <i>k</i>-step action block-sums isolate physical force drift from visual OOD shifts.</li>
   <li><strong>Closed-manifold global cancellation (Theorem 6, <code>v0.3.0</code>):</strong> Around any periodic rotary cycle <i>h<sub>N</sub> = h<sub>0</sub></i> on <i>S<sup>1</sup></i>, global linear control Jacobians sum identically to zero, motivating multi-chart <code>AtlasGramReg</code>.</li>
   <li><strong>Persistent-background escape &amp; multi-dimensional clutter dominance (Theorems 7 and 8, <code>v0.4.0</code>):</strong> Motivated by Chen's December 2026 impossibility preprint (<code>arXiv:2612.26987</code>), whenever background persistence exceeds controllable state persistence (<i>r<sub>A</sub> &lt; r<sub>D</sub></i>), every action-blind marginal JEPA prefers the uncontrollable background. Adding an IDM while retaining isotropic <code>SIGReg</code> (<code>A2-JEPA</code>, <code>arXiv:2612.28528</code>) still populates the remaining <i>K<sub>null</sub></i> channels with unit-variance background clutter (<i>K<sub>null</sub> &middot; bg_shift &gt; ctrl_signal</i>), whereas <code>Balanced-GramReg</code> nullspace quenching restores controllable signal dominance.</li>
   <li><strong>Symmetric bifurcation L2 collapse &amp; subspace flow isolation (Theorem 9, <code>v0.6.0</code>):</strong> Across any symmetric contact split <i>{{z<sub>0</sub> + &Delta;, z<sub>0</sub> - &Delta;}}</i> (<i>&Delta; &ne; 0</i>), L2 risk decomposes as <i>2(&zcirc; - z<sub>0</sub>)<sup>2</sup> + 2&Delta;<sup>2</sup></i>, forcing deterministic predictors into the unbranched dead-zone midpoint <i>z<sub>0</sub></i>, whereas conditional Rectified Flow Matching inside Procrustes-anchored <i>U<sub>ctrl</sub></i> achieves zero branch bias and eliminates <i>K<sub>null</sub></i> ambient diffusion error.</li>
   <li><strong>Noisy-TV curiosity hijack, Marchenko-Pastur auto-rank, and ambient visitation invariance (Theorems 10 and 11, <code>v0.7.0</code> and <code>v0.8.0</code>):</strong> Ambient prediction-error curiosity is strictly hijacked whenever <i>K<sub>null</sub> &middot; tv_noise &gt; &delta;<sub>frontier</sub></i>, whereas projecting surprise onto <i>U<sub>ctrl</sub></i> assigns exact zero reward to <i>ker W<sub>H</sub></i>. Studentizing <i>W<sub>SNR</sub> = M W<sub>H</sub> M</i> against residual innovation precision separates controllable modes above the Marchenko-Pastur Wishart upper edge without an oracle <code>subspace_dim</code> hint, and storing visitation memory in raw ambient coordinates preserves exact isometric distances under orthogonal basis rotations.</li>
   <li><strong>Kalman minimal-realization controllability-observability duality (Theorem 12, <code>v1.0.0</code> / <code>v1.0.1</code>):</strong> Prior to gripper contact, resting tabletop objects satisfy <i>w<sub>obj</sub> &le; &tau;<sub>w</sub></i> in <i>W<sub>H</sub></i> and are discarded by pure controllability masking (incurring grasping regret <i>c<sub>obj</sub><sup>2</sup> v<sub>obj</sub> &gt; 0</i>). Unifying controllable modes with Wachter/Marchenko-Pastur canonical causal observability modes (<i>(w &gt; &tau;<sub>w</sub>) &or; (o &gt; &tau;<sub>o</sub>)</i>) retains actuated joints, rescues pre-contact task manipulands, and quenches true <i>ker W<sub>H</sub> &cap; ker O<sub>H</sub></i> clutter.</li>
+  <li><strong>Contact-transitive controllability &amp; holonomic ego-shadow immunity (Theorem 13, <code>v1.1.0</code>):</strong> During reward-free random play (<i>o<sub>obj</sub> &le; &tau;<sub>o</sub></i>), passive physical objects bumped on sparse collisions (<i>w<sub>obj</sub> &le; &tau;<sub>w</sub></i>, Fisher contact-to-free innovation ratio <i>f<sub>obj</sub> &gt; &tau;<sub>f</sub></i>, causal impulse alignment <i>p<sub>obj</sub> &gt; &tau;<sub>p</sub></i>) are erased by both pure 1-step IDM/controllability (<code>SMWM</code>, <code>CF-JEPA</code>) and pre-contact Kalman (<code>v1.0.1</code>), while memoryless holonomic ego-shadows (<i>w<sub>sh</sub> &gt; &tau;<sub>w</sub></i>, independent Hankel memory <i>h<sub>sh</sub> &le; &tau;<sub>h</sub></i>) inject positive flipped-lighting regret <i>c<sub>sh</sub><sup>2</sup> &delta;<sub>light</sub> &gt; 0</i>; Contact-Transitive Controllability retains true ego states, prunes holonomic shadows, rescues sparse-contact objects, rejects bursty Noisy-TVs and slow wallpaper, and strictly generalizes Theorem 12.</li>
 </ul>
 
 <h2>3. Persistent-background escape and pretrained ViT adaptation (v0.4.0 &amp; v0.5.0)</h2>
@@ -495,39 +501,180 @@ Comparing <code>use_kalman_minimum_realization=False</code> (<code>v0.9.0</code>
   <div class="fig-cap"><strong>Figure 6 (<code>v1.0.1</code>, <i>n = 5</i> seeds):</strong> (A) <code>16D</code> <i>O(16)</i>-mixed 2-stage pre-contact Pick-and-Insert where pure <i>W<sub>H</sub></i> collapses to <code>rank = 2</code> and <code>KalmanMinimalGramReg</code> recovers exact <code>2 + 4 = 6</code> task rank; (B) live 22-step closed-loop <code>DINOv2-S/14</code> <code>PushT</code> physics rollouts driving turnkey <code>LeRobotGramRegWorldModel</code>; (C) paired-frame background nuisance variance share.</div>
 </div>
 
-<h2>7. Limitations and residual scope</h2>
+<h2>7. Contact-transitive controllability and 9-way random-play evaluation (v1.1.0)</h2>
+<p>
+While <code>KalmanMinimalGramReg</code> resolves pre-contact passive-object perception whenever demonstrations carry policy observability (<i>O<sub>H</sub> &gt; &tau;<sub>o</sub></i>), two deeper identifiability walls arise during <strong>100% reward-free undirected random play</strong> (<i>a<sub>t</sub> &sim; Uniform</i>, zero goal policy): (1) passive tabletop manipulands bumped on only 5-17% of transitions exhibit vanishing global linear motor derivatives and zero pre-contact policy correlation (<i>O<sub>H</sub> = 0</i>), causing pure IDM and controllable-factorization methods (<code>SMWM</code> <code>arXiv:2606.20104</code>; <code>CF-JEPA</code> <code>arXiv:2610.00727</code>; and <code>v1.0.1</code>) to discard them while variance-floor and slowness methods (<code>LeWM</code>; <code>SADL</code> <code>arXiv:2611.21596</code>; <code>Slow SVReg</code> <code>arXiv:2611.35007</code>; <code>LpWM</code> <code>arXiv:2608.22764</code>) fill bottleneck capacity with higher-variance slow wallpaper; and (2) nonlinear holonomic ego-shadows <i>sh<sub>t</sub> = &psi;(s<sub>ego,t</sub>)</i> (overhead-lamp cast shadows or wrist-camera background shifts) respond on 100% of motor steps yet reverse sign when room illumination changes.
+</p>
+<p>
+<code>infer_contact_transitive_subspace</code> and <code>ContactTransitiveGramReg</code> (<code>CTC-JEPA</code>, Theorem 13) unmix memoryless holonomic shadows from true multi-step Hankel ego-states using <i>O(d<sub>ego</sub>)</i>-equivariant radial-quadratic regressions, partition transitions via 3-pass IRLS trimmed Mahalanobis free-space masking, extract contact-transitive passive objects exceeding the Fisher-Wachter extreme-value ratio <i>F<sub>CTC</sub> = M<sub>F</sub> Cov<sub>E</sub>(&Delta;q<sub>&perp;</sub>) M<sub>F</sub> &gt; &tau;<sub>F</sub></i> alongside canonical actuator-impulse alignment (rejecting action-independent bursty Noisy-TV cuts), and align bottleneck projectors via precision-dual oblique normal-equation preconditioning <i>|| n<sup>-1</sup> &Sigma;<sub>h</sub><sup>-1</sup> H<sup>T</sup> (Z - Z<sub>target</sub>) ||<sub>F</sub><sup>2</sup></i>. Table 4 and Figure 7 compare all 9 contemporary JEPA families head-to-head across 5 seeds.
+</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>Method (<i>n = 5</i> seeds: <code>11..71</code>)</th>
+      <th>Bench A: 2-Obj Reach (%)<br/>(16D&rarr;8D, Flipped Lamp)</th>
+      <th>Bench A: Passive<br/>2-Obj Probe <i>R<sup>2</sup></i></th>
+      <th>Bench A: Cast-Shadow<br/>Leak <i>R<sup>2</sup></i> (&darr;)</th>
+      <th>Bench A: Shifted-Room<br/>Nuisance (%) (&darr;)</th>
+      <th>Bench B: <code>DINOv2</code><br/><code>PushT</code> IoU (%)</th>
+      <th>Bench B: Resting<br/>T-Block <i>R<sup>2</sup></i></th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><code>LeWM</code> (<code>SIGReg</code>, Maes et al. 2026)</td>
+      <td><code>{b11a["mean_2obj_shifted_room_success_pct"]["lewm_sigreg"]:.1f}% &plusmn; {b11a["std_2obj_shifted_room_success_pct"]["lewm_sigreg"]:.1f}%</code></td>
+      <td><code>{b11a["mean_passive_objects_r2"]["lewm_sigreg"]:.3f}</code></td>
+      <td><code>{b11a["mean_nonlinear_shadow_leak_r2"]["lewm_sigreg"]:.3f}</code></td>
+      <td><code>{b11a["mean_shifted_room_and_lamp_nuisance_pct"]["lewm_sigreg"]:.1f}%</code></td>
+      <td><code>{b11b["mean_closedloop_goal_iou_pct"]["lewm_sigreg"]:.1f}% &plusmn; {b11b["std_closedloop_goal_iou_pct"]["lewm_sigreg"]:.1f}%</code></td>
+      <td><code>{b11b["mean_subspace_resting_block_r2"]["lewm_sigreg"]:.3f}</code></td>
+    </tr>
+    <tr>
+      <td><code>SADL</code> (Sun et al., ICLR 2027)</td>
+      <td><code>{b11a["mean_2obj_shifted_room_success_pct"]["sadl"]:.1f}% &plusmn; {b11a["std_2obj_shifted_room_success_pct"]["sadl"]:.1f}%</code></td>
+      <td><code>{b11a["mean_passive_objects_r2"]["sadl"]:.3f}</code></td>
+      <td><code>{b11a["mean_nonlinear_shadow_leak_r2"]["sadl"]:.3f}</code></td>
+      <td><code>{b11a["mean_shifted_room_and_lamp_nuisance_pct"]["sadl"]:.1f}%</code></td>
+      <td><code>{b11b["mean_closedloop_goal_iou_pct"]["sadl"]:.1f}% &plusmn; {b11b["std_closedloop_goal_iou_pct"]["sadl"]:.1f}%</code></td>
+      <td><code>{b11b["mean_subspace_resting_block_r2"]["sadl"]:.3f}</code></td>
+    </tr>
+    <tr>
+      <td><code>MotionJEPA</code> (<code>DISReg</code>, ICLR 2027)</td>
+      <td><code>{b11a["mean_2obj_shifted_room_success_pct"]["motion_jepa_disreg"]:.1f}% &plusmn; {b11a["std_2obj_shifted_room_success_pct"]["motion_jepa_disreg"]:.1f}%</code></td>
+      <td><code>{b11a["mean_passive_objects_r2"]["motion_jepa_disreg"]:.3f}</code></td>
+      <td><code>{b11a["mean_nonlinear_shadow_leak_r2"]["motion_jepa_disreg"]:.3f}</code></td>
+      <td><code>{b11a["mean_shifted_room_and_lamp_nuisance_pct"]["motion_jepa_disreg"]:.1f}%</code></td>
+      <td><code>{b11b["mean_closedloop_goal_iou_pct"]["motion_jepa_disreg"]:.1f}% &plusmn; {b11b["std_closedloop_goal_iou_pct"]["motion_jepa_disreg"]:.1f}%</code></td>
+      <td><code>{b11b["mean_subspace_resting_block_r2"]["motion_jepa_disreg"]:.3f}</code></td>
+    </tr>
+    <tr>
+      <td><code>LpWM</code> (<code>RDMReg</code>, Kuang et al. 2026)</td>
+      <td><code>{b11a["mean_2obj_shifted_room_success_pct"]["lpwm_rdmreg"]:.1f}% &plusmn; {b11a["std_2obj_shifted_room_success_pct"]["lpwm_rdmreg"]:.1f}%</code></td>
+      <td><code>{b11a["mean_passive_objects_r2"]["lpwm_rdmreg"]:.3f}</code></td>
+      <td><code>{b11a["mean_nonlinear_shadow_leak_r2"]["lpwm_rdmreg"]:.3f}</code></td>
+      <td><code>{b11a["mean_shifted_room_and_lamp_nuisance_pct"]["lpwm_rdmreg"]:.1f}%</code></td>
+      <td><code>{b11b["mean_closedloop_goal_iou_pct"]["lpwm_rdmreg"]:.1f}% &plusmn; {b11b["std_closedloop_goal_iou_pct"]["lpwm_rdmreg"]:.1f}%</code></td>
+      <td><code>{b11b["mean_subspace_resting_block_r2"]["lpwm_rdmreg"]:.3f}</code></td>
+    </tr>
+    <tr>
+      <td><code>Slow SVReg</code> (Ren et al. 2026)</td>
+      <td><code>{b11a["mean_2obj_shifted_room_success_pct"]["slow_svreg"]:.1f}% &plusmn; {b11a["std_2obj_shifted_room_success_pct"]["slow_svreg"]:.1f}%</code></td>
+      <td><code>{b11a["mean_passive_objects_r2"]["slow_svreg"]:.3f}</code></td>
+      <td><code>{b11a["mean_nonlinear_shadow_leak_r2"]["slow_svreg"]:.3f}</code></td>
+      <td><code>{b11a["mean_shifted_room_and_lamp_nuisance_pct"]["slow_svreg"]:.1f}%</code></td>
+      <td><code>{b11b["mean_closedloop_goal_iou_pct"]["slow_svreg"]:.1f}% &plusmn; {b11b["std_closedloop_goal_iou_pct"]["slow_svreg"]:.1f}%</code></td>
+      <td><code>{b11b["mean_subspace_resting_block_r2"]["slow_svreg"]:.3f}</code></td>
+    </tr>
+    <tr>
+      <td><code>SMWM</code> (Pure IDM, Ivashkov et al. 2026)</td>
+      <td><code>{b11a["mean_2obj_shifted_room_success_pct"]["smwm_pure_idm"]:.1f}% &plusmn; {b11a["std_2obj_shifted_room_success_pct"]["smwm_pure_idm"]:.1f}%</code></td>
+      <td><code>{b11a["mean_passive_objects_r2"]["smwm_pure_idm"]:.3f}</code></td>
+      <td><code>{b11a["mean_nonlinear_shadow_leak_r2"]["smwm_pure_idm"]:.3f}</code></td>
+      <td><code>{b11a["mean_shifted_room_and_lamp_nuisance_pct"]["smwm_pure_idm"]:.1f}%</code></td>
+      <td><code>{b11b["mean_closedloop_goal_iou_pct"]["smwm_pure_idm"]:.1f}% &plusmn; {b11b["std_closedloop_goal_iou_pct"]["smwm_pure_idm"]:.1f}%</code></td>
+      <td><code>{b11b["mean_subspace_resting_block_r2"]["smwm_pure_idm"]:.3f}</code></td>
+    </tr>
+    <tr>
+      <td><code>CF-JEPA</code> (IDM+GRL, Byrd et al. 2026)</td>
+      <td><code>{b11a["mean_2obj_shifted_room_success_pct"]["cf_jepa"]:.1f}% &plusmn; {b11a["std_2obj_shifted_room_success_pct"]["cf_jepa"]:.1f}%</code></td>
+      <td><code>{b11a["mean_passive_objects_r2"]["cf_jepa"]:.3f}</code></td>
+      <td><code>{b11a["mean_nonlinear_shadow_leak_r2"]["cf_jepa"]:.3f}</code></td>
+      <td><code>{b11a["mean_shifted_room_and_lamp_nuisance_pct"]["cf_jepa"]:.1f}%</code></td>
+      <td><code>{b11b["mean_closedloop_goal_iou_pct"]["cf_jepa"]:.1f}% &plusmn; {b11b["std_closedloop_goal_iou_pct"]["cf_jepa"]:.1f}%</code></td>
+      <td><code>{b11b["mean_subspace_resting_block_r2"]["cf_jepa"]:.3f}</code></td>
+    </tr>
+    <tr>
+      <td><code>v1.0.1</code> Kalman (<i>W<sub>H</sub> + O<sub>H</sub></i> self-ablation)</td>
+      <td><code>{b11a["mean_2obj_shifted_room_success_pct"]["v101_kalman_minimal"]:.1f}% &plusmn; {b11a["std_2obj_shifted_room_success_pct"]["v101_kalman_minimal"]:.1f}%</code></td>
+      <td><code>{b11a["mean_passive_objects_r2"]["v101_kalman_minimal"]:.3f}</code></td>
+      <td><code>{b11a["mean_nonlinear_shadow_leak_r2"]["v101_kalman_minimal"]:.3f}</code></td>
+      <td><code>{b11a["mean_shifted_room_and_lamp_nuisance_pct"]["v101_kalman_minimal"]:.1f}%</code></td>
+      <td><code>{b11b["mean_closedloop_goal_iou_pct"]["v101_kalman_minimal"]:.1f}% &plusmn; {b11b["std_closedloop_goal_iou_pct"]["v101_kalman_minimal"]:.1f}%</code></td>
+      <td><code>{b11b["mean_subspace_resting_block_r2"]["v101_kalman_minimal"]:.3f}</code></td>
+    </tr>
+    <tr>
+      <td><strong><code>v1.1.0</code> <code>CTC-JEPA</code> (Ours, Theorem 13)</strong></td>
+      <td><strong><code>{b11a["mean_2obj_shifted_room_success_pct"]["v110_contact_transitive"]:.1f}% &plusmn; {b11a["std_2obj_shifted_room_success_pct"]["v110_contact_transitive"]:.1f}%</code></strong></td>
+      <td><strong><code>{b11a["mean_passive_objects_r2"]["v110_contact_transitive"]:.3f}</code></strong></td>
+      <td><strong><code>{b11a["mean_nonlinear_shadow_leak_r2"]["v110_contact_transitive"]:.3f}</code></strong></td>
+      <td><strong><code>{b11a["mean_shifted_room_and_lamp_nuisance_pct"]["v110_contact_transitive"]:.1f}%</code></strong></td>
+      <td><strong><code>{b11b["mean_closedloop_goal_iou_pct"]["v110_contact_transitive"]:.1f}% &plusmn; {b11b["std_closedloop_goal_iou_pct"]["v110_contact_transitive"]:.1f}%</code></strong></td>
+      <td><strong><code>{b11b["mean_subspace_resting_block_r2"]["v110_contact_transitive"]:.3f}</code></strong></td>
+    </tr>
+  </tbody>
+</table>
+
+<p>
+In Benchmark A, <code>CTC-JEPA</code> recovers exact world rank <code>ctrl = [2, 2, 2, 2, 2]</code> + <code>ctc = [4, 4, 4, 4, 4]</code> = <code>[6, 6, 6, 6, 6]</code> and prunes exact <code>holonomic_pruned = [2, 2, 2, 2, 2]</code> shadow dimensions across all 5 seeds, lifting flipped-lamp actuated-arm probe <i>R<sup>2</sup></i> to <code>{b11a["mean_actuated_arm_r2"]["v110_contact_transitive"]:.3f}</code> (vs <code>0.000-0.201</code> across all 8 baselines). In Benchmark B (off-axis random-play <code>DINOv2-S/14</code> <code>PushT</code>, <code>{b11b["mean_random_play_contact_pct"]:.1f}%</code> random contacts), <code>CTC-JEPA</code> ranks first among all 9 methods in Shapely T-goal IoU (<code>{b11b["mean_closedloop_goal_iou_pct"]["v110_contact_transitive"]:.1f}% &plusmn; {b11b["std_closedloop_goal_iou_pct"]["v110_contact_transitive"]:.1f}%</code>), shifted-room resting T-block subspace <i>R<sup>2</sup></i> (<code>{b11b["mean_subspace_resting_block_r2"]["v110_contact_transitive"]:.3f}</code>, <code>7.2x</code> <code>v1.0.1</code> <code>{b11b["mean_subspace_resting_block_r2"]["v101_kalman_minimal"]:.3f}</code>), and lowest shifted-room + flipped-lamp nuisance (<code>{b11b["mean_shifted_room_and_lamp_nuisance_pct"]["v110_contact_transitive"]:.1f}%</code> vs <code>72.1%-99.4%</code>), while final T-block center-of-mass error across all 9 off-axis methods remains in a narrow <code>21.72-25.60 px</code> band (<code>{b11b["mean_final_block_center_error_px"]["v110_contact_transitive"]:.2f} px</code> on <code>CTC-JEPA</code>) because a memoryless quadratic stage probe without multi-step contact trajectory optimization only partially corrects lateral push angles.
+</p>
+
+<div class="fig">
+  <img src="{img_c14}" alt="v1.1.0 9-Way Contact-Transitive Random-Play and Cast-Shadow Immunity benchmarks" />
+  <div class="fig-cap"><strong>Figure 7 (<code>v1.1.0</code>, <i>n = 5</i> seeds, 9-method head-to-head):</strong> (A) <code>16D&rarr;8D</code> <i>O(16)</i> reward-free random-play 2-object sequential reach (~5% contact, flipped overhead lamp); (B) shifted-room clutter and nonlinear cast-shadow contamination; (C) pretrained <code>DINOv2-S/14</code> off-axis random-play closed-loop <code>PushT</code> (~{b11b["mean_random_play_contact_pct"]:.1f}% random contacts).</div>
+</div>
+
+<h2>8. Limitations and residual scope</h2>
 <ol>
   <li><strong>Small-sample high-DoF covariance variance on 10-episode <code>ALOHA</code>:</strong> On <code>lerobot/aloha_sim_insertion_human_image</code> (only 10 human training demonstrations across 14 bimanual joints, where both peg and socket are held in-gripper for ~85% of frames), empirical <code>24x24</code> covariance estimation noise leaves <code>v0.9.0</code> <code>2.6 pp</code> behind the unquenched <code>Spotlight + SIGReg + IDM</code> ablation on 1-step Top-1 retrieval (<code>22.8%</code> vs <code>25.4%</code>) while achieving lower background nuisance (<code>7.6%</code> vs <code>9.4%</code>, and <code>2.0%</code> vs <code>24.3%</code> on 160-episode <code>lerobot/pusht_image</code>).</li>
-  <li><strong>3D bimanual closed-loop simulation &amp; physical hardware validation:</strong> While <code>v1.0.1</code> executes live multi-step closed-loop physics rollouts on 3D MuJoCo <code>dm_control</code> and 2D <code>pymunk</code> <code>PushT</code>, our 14-DoF bimanual <code>ALOHA</code> evaluation uses offline held-out human Parquet trajectories composited over dynamic video backgrounds rather than live <code>gym-aloha</code> or physical ViperX hardware execution.</li>
-  <li><strong>Formal vs. non-convex SGD boundary:</strong> Our 12 Lean 4.36.0 theorems prove exact algebraic and spectral properties of the objective targets and subspace projections; they do not guarantee global convergence of non-convex neural network training under AdamW.</li>
+  <li><strong>3D bimanual closed-loop simulation &amp; physical hardware validation:</strong> While <code>v1.1.0</code> executes live multi-step closed-loop physics rollouts on 3D MuJoCo <code>dm_control</code> and 2D <code>pymunk</code> <code>PushT</code>, our 14-DoF bimanual <code>ALOHA</code> evaluation uses offline held-out human Parquet trajectories composited over dynamic video backgrounds rather than live <code>gym-aloha</code> or physical ViperX hardware execution.</li>
+  <li><strong>Minimum random-play collision sample floor &amp; formal vs. non-convex SGD boundary:</strong> Contact-transitive discovery requires a minimum of ~10-15 physical object collisions inside the rolling transition window (<i>N &ge; 256</i> at ~5% contact rate) to clear the finite-sample Fisher-Wachter noise edge, and our 13 Lean 4.36.0 theorems verify exact algebraic and spectral properties rather than global convergence of non-convex neural network training under AdamW.</li>
 </ol>
 
 <h2>References</h2>
 <ul style="font-size: 8.1pt; line-height: 1.36;">
+  <li>Arbel, M., Terver, B., &amp; Ponce, J. (2026). PEIRA: Learning Predictive Encoders through Inter-View Regressor Alignment. <i>NeurIPS 2026</i> (arXiv:2605.17671).</li>
   <li>Assran, M., Duval, Q., Misra, I., Bojanowski, P., Vincent, P., Rabbat, M., LeCun, Y., &amp; Ballas, N. (2023). Self-Supervised Learning from Images with a Joint-Embedding Predictive Architecture (I-JEPA). <i>CVPR 2023</i> (arXiv:2301.08243).</li>
   <li>Balestriero, R., &amp; LeCun, Y. (2025). LeJEPA: Provable and Scalable Self-Supervised Learning Without the Heuristics. Preprint, arXiv:2511.08544.</li>
   <li>Boissiere, M. (2026). Balanced-GramReg: Reconciling Collapse Prevention and Unstable Continuous Control in Joint-Embedding Predictive Architectures. Zenodo Preprint, DOI: <code>10.5281/zenodo.25316851</code>.</li>
   <li>Burda, Y., Edwards, H., Storkey, A., &amp; Klimov, O. (2019). Exploration by Random Network Distillation (RND). <i>ICLR 2019</i> (arXiv:1810.12894).</li>
+  <li>Byrd, M., Wright, R., &amp; Ha, S. (2026). CF-JEPA: Improving Robustness of JEPA World Models via Controllability Factorization. Preprint, arXiv:2610.00727.</li>
   <li>Cadene, R., Alibert, S., Soare, A., Gallouedec, Q., Zouitine, A., Palma, S., Kooijmans, P., Aractingi, M., Shukor, M., et al., &amp; Wolf, T. (2024-2026). LeRobot: State-of-the-art Machine Learning for Real-World Robotics in PyTorch. Hugging Face Open-Source Repository, <code>github.com/huggingface/lerobot</code>.</li>
   <li>Chen, T. (2026). Why JEPA and LeJEPA Can Fail at Every Global Optimum: A Mathematical Impossibility Result for Predictive Representation Learning. Preprint (December 2026), arXiv:2612.26987.</li>
   <li>Chi, C., Xu, Z., Feng, S., Cousineau, E., Du, Y., Burchfiel, B., Tedrake, R., &amp; Song, S. (2023). Diffusion Policy: Visuomotor Policy Learning via Action Diffusion (Push-T). <i>RSS 2023</i> (arXiv:2303.04137).</li>
+  <li>Das, R., &amp; Chaudhari, P. (2026). LeJEPA Features Are Not Isotropic, and Should Not Be (PolarReg). Preprint, arXiv:2611.31216.</li>
   <li>Fu, M., Siebert, T., Halicki, E., &amp; Balestriero, R. (2026). LeWAM: End-to-End World and Action Modeling with JEPAs. Preprint, arXiv:2610.12818.</li>
+  <li>He, Y.-P., Wang, P.-Q., Li, F., et al., &amp; Chen, Y.-P. (2026). QCG: Calibrated Directed Geometry for Planning with Visual World Models. Preprint, arXiv:2612.09709.</li>
+  <li>Ivashkov, P., Balestriero, R., &amp; Scholkopf, B. (2026). Sensorimotor World Models: Perception for Action via Inverse Dynamics (SMWM). Preprint, arXiv:2606.20104.</li>
+  <li>Jin, Z., Li, S., Qin, Y., Cao, D., &amp; Zhao, Y. (2026). Preplay: Global Reachability Graph Planning in Latent World Models. Preprint, arXiv:2612.21260.</li>
+  <li>Jin, Z., Zhang, Y., Liu, Y., et al., &amp; Pavone, M. (2026). DeepJEPA: Scaling World Models from Within. Preprint, arXiv:2610.00368.</li>
   <li>Kalman, R. E. (1960). On the General Theory of Control Systems. <i>Proceedings of the 1st IFAC World Congress</i>, 1, 481-492.</li>
+  <li>Karmann, M., Li, S., Interno, C., Andreis, B., Klindt, D. A., Balestriero, R., Gu, J., Torr, P. H. S., et al. (2026). MotionJEPA: Preventing Temporal Feature Collapse by Capturing Visual Changes in Latent Space (DISReg). <i>ICLR 2027</i> (arXiv:2609.23881).</li>
+  <li>Klindt, D., LeCun, Y., &amp; Balestriero, R. (2026). When Does LeJEPA Learn a World Model? (<i>NeurIPS 2026</i>, arXiv:2605.26379); and Patel, N., &amp; Balestriero, R. (2025). Task Priors: Enhancing Model Evaluation by Considering the Entire Space of Downstream Tasks (arXiv:2507.09871; OpenReview:NhYAjAAdQT).</li>
+  <li>Kobanda, A., &amp; Radji, W. (2026). Intrinsic-Energy Joint Embedding Predictive Architectures Induce Quasimetric Spaces (IE-JEPA). Preprint, arXiv:2602.12245.</li>
+  <li>Kuang, Y.-L., Dagade, Y., Le Lidec, Q., Maes, L., Balestriero, R., &amp; LeCun, Y. (2026). LpWM: A Case for Sparse Representations in World Models (RDMReg). Preprint, arXiv:2608.22764.</li>
+  <li>Li, J., &amp; Song, Z.-Y. (2026). Invariance Is Not Enough: Action-Grounding for Distractor-Robust Planning with JEPA World Models (CALI). Preprint, arXiv:2612.07779.</li>
   <li>Li, J., Shen, Y., Huang, M., Yang, B., Ma, J., Yu, Z., Cui, S., &amp; Zhang, C. (2026). A2-JEPA: From Continuation to Consequences, Learning Action Dynamics in JEPA World Models. Preprint (December 2026), arXiv:2612.28528.</li>
   <li>Lipman, Y., Chen, R. T. Q., Ben-Hamu, H., Nickel, M., &amp; Le, M. (2023). Flow Matching for Generative Modeling. <i>ICLR 2023</i> (arXiv:2210.02747).</li>
   <li>Liu, X., Gong, C., &amp; Liu, Q. (2023). Flow Straight and Fast: Learning to Generate and Transfer Data with Rectified Flow. <i>ICLR 2023</i> (arXiv:2209.03003).</li>
+  <li>Lv, K., Fan, H., &amp; Dong, X.-P. (2026). LeShell: Planning on the Gaussian Shell of LeWorldModel. Preprint, arXiv:2612.27309.</li>
+  <li>Ma, J.-H., Hu, Q.-B., Qin, Y.-R., et al., &amp; Zhang, R.-M. (2026). Decoupled Latent Dynamics for Reconstruction-Free World Models (DeWM). Preprint, arXiv:2612.28582.</li>
   <li>Maes, L., Le Lidec, Q., Scieur, D., LeCun, Y., &amp; Balestriero, R. (2026). LeWorldModel &amp; stable-worldmodel. Preprints, arXiv:2603.19312 &amp; arXiv:2605.21800.</li>
   <li>Marchenko, V. A., &amp; Pastur, L. A. (1967). Distribution of Eigenvalues for Some Sets of Random Matrices. <i>Matematicheskii Sbornik</i>, 72(4), 507-536.</li>
+  <li>Nam, H., Le Lidec, Q., Maes, L., LeCun, Y., &amp; Balestriero, R. (2026). Causal-JEPA: Learning World Models through Object-Level Latent Masking. Preprint, arXiv:2602.11389.</li>
   <li>Oquab, M., Darcet, T., Moutakanni, T., Vo, H., Szafraniec, M., et al., &amp; Bojanowski, P. (2024). DINOv2: Learning Robust Visual Features without Supervision. <i>TMLR 2024</i> (arXiv:2304.07193).</li>
+  <li>Oved, T., &amp; Wolf, L. (2026). Short Hops, Long Plans: Training-Free Long-Horizon Planning with JEPA World Models. Preprint, arXiv:2612.11606.</li>
   <li>Pathak, D., Agrawal, P., Efros, A. A., &amp; Darrell, T. (2017). Curiosity-driven Exploration by Self-supervised Prediction. <i>ICML 2017</i> (arXiv:1705.05363).</li>
+  <li>Ren, M., Wang, Y., Hoang, C., Kuang, Y., &amp; LeCun, Y. (2026). The Content-Geometry Tradeoff in World Models: When JEPA Learns Latent Maps (Slow SVReg). Preprint, arXiv:2611.35007.</li>
   <li>Schonemann, P. H. (1966). A Generalized Solution of the Orthogonal Procrustes Problem. <i>Psychometrika</i>, 31(1), 1-10.</li>
-  <li>Sun, J., Feng, Y., Liu, M., Xu, H., Ye, L., Han, Z., Bai, H., Zhang, Y., Zhao, H., &amp; Zhang, G. (2026). SADL: On the Demand-Supply Geometry of Representation Collapse. Preprint, arXiv:2611.21596.</li>
+  <li>Shen, H., Liu, X., Jiang, Y., et al., &amp; Tao, Q. (2026). LiND-JEPA: Structured Linear-Nonlinear Dynamics for Latent World Models. Preprint, arXiv:2611.40543.</li>
+  <li>Sobal, V., LeCun, Y., Ballas, N., et al. (2025). PLDM: Planning with Latent Dynamics Models (arXiv:2502.14819); and Terver, B., Yang, T.-Y., Ponce, J., Bardes, A., &amp; LeCun, Y. (2025). What Drives Success in Physical Planning with Joint-Embedding Predictive World Models? (jepa-wms, arXiv:2512.24497).</li>
+  <li>Sun, J., Feng, Y., Liu, M., Xu, H., Ye, L., Han, Z., Bai, H., Zhang, Y., Zhao, H., &amp; Zhang, G. (2026). SADL: On the Demand-Supply Geometry of Representation Collapse. <i>ICLR 2027</i> (arXiv:2611.21596).</li>
   <li>Tassa, Y., Doron, Y., Muldal, A., Erez, T., Li, Y., et al., &amp; Riedmiller, M. (2018). DeepMind Control Suite. Technical Report, arXiv:1801.00690.</li>
   <li>Terver, B., Balestriero, R., Dervishi, M., Fan, D., Garrido, Q., et al., LeCun, Y., &amp; Bar, A. (2026). EB-JEPA: A Lightweight Library for Energy-Based JEPAs. Preprint, arXiv:2602.03604.</li>
+  <li>Tian, H., Wen, C.-Y., &amp; Li, S. (2026). Round-Trip Check for Latent World Models. Preprint, arXiv:2611.27124.</li>
+  <li>Toso, L. F., LeCun, Y., Anderson, J., &amp; Bounou, O. (2026). Preserving Unstable Modes Through Inverse Dynamics in JEPA World Models. Preprint, arXiv:2610.07540.</li>
   <li>Wachter, K. W. (1980). The Limiting Empirical Measure of Multiple Discriminant Ratios. <i>Annals of Statistics</i>, 8(5), 937-957.</li>
+  <li>Wen, X., Ma, J.-H., Liu, W.-X., &amp; Zhang, R.-M. (2026). CoWM: Budget-Adaptive Latent Planning with Action-Coherent World Model. Preprint, arXiv:2612.28519.</li>
+  <li>Xu, T.-C., Zhong, Y., Zhao, W.-B., &amp; Wang, Z.-C. (2026). Inertial-JEPA: Efficient Object-Centric World Modeling Based on Inertial Residuals. Preprint, arXiv:2612.26477.</li>
+  <li>Zhang, W., Terver, B., Rabbat, M. G., LeCun, Y., &amp; Balestriero, R. (2026). H-JEPA: End-to-End Learning of Hierarchical World Models for Visual Planning. Preprint, arXiv:2610.06805.</li>
   <li>Zhang, Y., Lian, S., Yu, B., Liu, H., Wu, C., et al., &amp; Chen, K. (2026). 360-JEPA: Latent Prediction Is All You Need. Preprint (December 2026), arXiv:2612.22573.</li>
   <li>Zhao, T. Z., Kumar, V., Levine, S., &amp; Finn, C. (2023). Learning Fine-Grained Bimanual Manipulation with Low-Cost Hardware (ALOHA). <i>RSS 2023</i> (arXiv:2304.13705).</li>
+  <li>Zhao, Y., Sun, W., He, J.-H., Dai, Y.-Y., &amp; Wang, Q. (2026). Zero-Shot Control from Latent World Models via Compiled Transition Memory (JEPA-CTS). Preprint, arXiv:2612.09657.</li>
+  <li>Zhao, K., Nie, D., Lin, Y., Luo, Z., Gu, Y., Fan, D.-P., &amp; Zeng, D. (2026). Sub-JEPA: Subspace Gaussian Regularization for Stable End-to-End World Models. Preprint, arXiv:2605.09241.</li>
   <li>Zhou, G., Pan, H., LeCun, Y., &amp; Pinto, L. (2024). DINO-WM: World Models on Pre-trained Visual Features enable Zero-shot Planning. Preprint, arXiv:2411.04983.</li>
+  <li>Zoabi, T., Ali, A., &amp; Wolf, L. (2026). Hamiltonian JEPA: Action-Conditioned World Models with an Inherited Control State. Preprint, arXiv:2609.33497.</li>
 </ul>
 
 </body>

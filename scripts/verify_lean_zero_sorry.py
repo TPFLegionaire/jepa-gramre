@@ -29,6 +29,7 @@ AUDITED_DECLARATIONS: list[tuple[str, str, str]] = [
     ("Theorem 10 (Gramian Curiosity Noisy-TV Immunity)", "CuriosityProof.lean", "theorem10_gramian_curiosity_noisy_tv_proof"),
     ("Theorem 11 (Auto-Rank MP & Ambient Visitation Invariance)", "AutoRankProof.lean", "theorem11_autorank_and_ambient_frame_proof"),
     ("Theorem 12 (Kalman Minimal-Realization Pre-Contact Duality)", "KalmanProof.lean", "theorem12_kalman_minimal_realization_proof"),
+    ("Theorem 13 (Contact-Transitive Controllability & Holonomic Ego-Motion Immunity)", "ContactTransitiveProof.lean", "theorem13_contact_transitive_and_holonomic_proof"),
 ]
 
 

@@ -1,0 +1,371 @@
+{
+  "version": "1.1.0",
+  "backbone": "vit_small_patch14_dinov2.lvd142m",
+  "backbone_license": "Apache-2.0",
+  "device": "NVIDIA GeForce RTX 3090",
+  "elapsed_seconds": 716.57,
+  "seeds": [
+    11,
+    23,
+    37,
+    53,
+    71
+  ],
+  "benchmark_a_16d_9way_random_play": {
+    "seeds": [
+      11,
+      23,
+      37,
+      53,
+      71
+    ],
+    "methods": [
+      "lewm_sigreg",
+      "sadl",
+      "motion_jepa_disreg",
+      "lpwm_rdmreg",
+      "slow_svreg",
+      "smwm_pure_idm",
+      "cf_jepa",
+      "v101_kalman_minimal",
+      "v110_contact_transitive"
+    ],
+    "input_dim": 16,
+    "bottleneck_latent_dim": 8,
+    "true_actuated_dim": 2,
+    "true_contact_transitive_objects_dim": 4,
+    "true_holonomic_shadow_dim": 2,
+    "true_clutter_dim": 8,
+    "v101_kalman_ranks": [
+      2,
+      2,
+      2,
+      5,
+      2
+    ],
+    "v110_ctrl_ranks": [
+      2,
+      2,
+      2,
+      2,
+      2
+    ],
+    "v110_ctc_ranks": [
+      4,
+      4,
+      4,
+      4,
+      4
+    ],
+    "v110_world_ranks": [
+      6,
+      6,
+      6,
+      6,
+      6
+    ],
+    "v110_holonomic_pruned_ranks": [
+      2,
+      2,
+      2,
+      2,
+      2
+    ],
+    "mean_2obj_shifted_room_success_pct": {
+      "lewm_sigreg": 0.0,
+      "sadl": 0.0,
+      "motion_jepa_disreg": 0.0,
+      "lpwm_rdmreg": 0.2,
+      "slow_svreg": 0.0,
+      "smwm_pure_idm": 0.0,
+      "cf_jepa": 0.0,
+      "v101_kalman_minimal": 0.6,
+      "v110_contact_transitive": 83.0
+    },
+    "std_2obj_shifted_room_success_pct": {
+      "lewm_sigreg": 0.0,
+      "sadl": 0.0,
+      "motion_jepa_disreg": 0.0,
+      "lpwm_rdmreg": 0.4,
+      "slow_svreg": 0.0,
+      "smwm_pure_idm": 0.0,
+      "cf_jepa": 0.0,
+      "v101_kalman_minimal": 0.8,
+      "v110_contact_transitive": 18.1
+    },
+    "per_seed_2obj_shifted_room_success_pct": {
+      "lewm_sigreg": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "sadl": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "motion_jepa_disreg": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "lpwm_rdmreg": [
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        0.0
+      ],
+      "slow_svreg": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "smwm_pure_idm": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "cf_jepa": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "v101_kalman_minimal": [
+        2.0,
+        0.0,
+        1.0,
+        0.0,
+        0.0
+      ],
+      "v110_contact_transitive": [
+        96.0,
+        63.0,
+        100.0,
+        59.0,
+        97.0
+      ]
+    },
+    "mean_passive_objects_r2": {
+      "lewm_sigreg": 0.113,
+      "sadl": 0.0,
+      "motion_jepa_disreg": 0.053,
+      "lpwm_rdmreg": 0.031,
+      "slow_svreg": 0.026,
+      "smwm_pure_idm": 0.0,
+      "cf_jepa": 0.03,
+      "v101_kalman_minimal": 0.003,
+      "v110_contact_transitive": 0.994
+    },
+    "mean_actuated_arm_r2": {
+      "lewm_sigreg": 0.0,
+      "sadl": 0.0,
+      "motion_jepa_disreg": 0.0,
+      "lpwm_rdmreg": 0.0,
+      "slow_svreg": 0.0,
+      "smwm_pure_idm": 0.201,
+      "cf_jepa": 0.026,
+      "v101_kalman_minimal": 0.013,
+      "v110_contact_transitive": 0.988
+    },
+    "mean_nonlinear_shadow_leak_r2": {
+      "lewm_sigreg": 0.534,
+      "sadl": 0.72,
+      "motion_jepa_disreg": 0.239,
+      "lpwm_rdmreg": 0.031,
+      "slow_svreg": 0.563,
+      "smwm_pure_idm": 0.742,
+      "cf_jepa": 0.45,
+      "v101_kalman_minimal": 0.132,
+      "v110_contact_transitive": 0.148
+    },
+    "mean_shifted_room_and_lamp_nuisance_pct": {
+      "lewm_sigreg": 100.0,
+      "sadl": 100.0,
+      "motion_jepa_disreg": 100.0,
+      "lpwm_rdmreg": 100.0,
+      "slow_svreg": 100.0,
+      "smwm_pure_idm": 100.0,
+      "cf_jepa": 100.0,
+      "v101_kalman_minimal": 99.0,
+      "v110_contact_transitive": 0.5
+    }
+  },
+  "benchmark_b_dinov2_random_play_pusht": {
+    "seeds": [
+      11,
+      23,
+      37,
+      53,
+      71
+    ],
+    "methods": [
+      "lewm_sigreg",
+      "sadl",
+      "motion_jepa_disreg",
+      "lpwm_rdmreg",
+      "slow_svreg",
+      "smwm_pure_idm",
+      "cf_jepa",
+      "v101_kalman_minimal",
+      "v110_contact_transitive"
+    ],
+    "random_play_transitions_per_seed": 1200,
+    "mean_random_play_contact_pct": 16.3,
+    "episodes_per_seed": 12,
+    "closed_loop_steps_per_episode": 32,
+    "v101_kalman_task_ranks": [
+      3,
+      2,
+      4,
+      3,
+      5
+    ],
+    "v110_ctrl_ranks": [
+      2,
+      4,
+      4,
+      3,
+      4
+    ],
+    "v110_world_ranks": [
+      4,
+      6,
+      6,
+      5,
+      6
+    ],
+    "mean_closedloop_goal_iou_pct": {
+      "lewm_sigreg": 21.5,
+      "sadl": 18.1,
+      "motion_jepa_disreg": 22.6,
+      "lpwm_rdmreg": 19.3,
+      "slow_svreg": 18.3,
+      "smwm_pure_idm": 17.9,
+      "cf_jepa": 16.7,
+      "v101_kalman_minimal": 20.5,
+      "v110_contact_transitive": 24.6
+    },
+    "std_closedloop_goal_iou_pct": {
+      "lewm_sigreg": 2.7,
+      "sadl": 4.6,
+      "motion_jepa_disreg": 3.0,
+      "lpwm_rdmreg": 2.6,
+      "slow_svreg": 2.4,
+      "smwm_pure_idm": 2.6,
+      "cf_jepa": 4.0,
+      "v101_kalman_minimal": 3.2,
+      "v110_contact_transitive": 4.2
+    },
+    "per_seed_closedloop_goal_iou_pct": {
+      "lewm_sigreg": [
+        24.5,
+        18.1,
+        24.9,
+        20.7,
+        19.4
+      ],
+      "sadl": [
+        22.5,
+        24.0,
+        14.7,
+        12.0,
+        17.3
+      ],
+      "motion_jepa_disreg": [
+        26.5,
+        22.4,
+        25.3,
+        19.8,
+        18.8
+      ],
+      "lpwm_rdmreg": [
+        14.9,
+        19.7,
+        22.9,
+        18.6,
+        20.2
+      ],
+      "slow_svreg": [
+        21.9,
+        18.6,
+        19.4,
+        15.2,
+        16.2
+      ],
+      "smwm_pure_idm": [
+        19.8,
+        14.6,
+        21.1,
+        18.8,
+        15.1
+      ],
+      "cf_jepa": [
+        17.5,
+        23.8,
+        15.3,
+        11.9,
+        15.2
+      ],
+      "v101_kalman_minimal": [
+        23.1,
+        23.4,
+        16.0,
+        17.0,
+        22.7
+      ],
+      "v110_contact_transitive": [
+        28.7,
+        30.1,
+        20.6,
+        23.9,
+        19.6
+      ]
+    },
+    "mean_final_block_center_error_px": {
+      "lewm_sigreg": 21.82,
+      "sadl": 25.6,
+      "motion_jepa_disreg": 21.72,
+      "lpwm_rdmreg": 23.44,
+      "slow_svreg": 25.4,
+      "smwm_pure_idm": 24.74,
+      "cf_jepa": 24.44,
+      "v101_kalman_minimal": 22.14,
+      "v110_contact_transitive": 23.38
+    },
+    "mean_subspace_resting_block_r2": {
+      "lewm_sigreg": 0.075,
+      "sadl": 0.244,
+      "motion_jepa_disreg": 0.041,
+      "lpwm_rdmreg": 0.059,
+      "slow_svreg": 0.344,
+      "smwm_pure_idm": 0.447,
+      "cf_jepa": 0.091,
+      "v101_kalman_minimal": 0.12,
+      "v110_contact_transitive": 0.865
+    },
+    "mean_shifted_room_and_lamp_nuisance_pct": {
+      "lewm_sigreg": 93.8,
+      "sadl": 99.4,
+      "motion_jepa_disreg": 93.2,
+      "lpwm_rdmreg": 93.9,
+      "slow_svreg": 91.9,
+      "smwm_pure_idm": 72.1,
+      "cf_jepa": 91.6,
+      "v101_kalman_minimal": 77.0,
+      "v110_contact_transitive": 42.4
+    }
+  }
+}

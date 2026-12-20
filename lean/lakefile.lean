@@ -51,3 +51,9 @@ lean_lib «KalmanStatement» where
 
 @[default_target]
 lean_lib «KalmanProof» where
+
+@[default_target]
+lean_lib «ContactTransitiveStatement» where
+
+@[default_target]
+lean_lib «ContactTransitiveProof» where

@@ -15,12 +15,15 @@ from jepa_gramreg.curiosity import (
 )
 from jepa_gramreg.gramreg import (
     BalancedGramReg,
+    ContactTransitiveGramReg,
+    ContactTransitiveGramRegDiagnostics,
     GramRegDiagnostics,
     KalmanGramRegDiagnostics,
     KalmanMinimalGramReg,
     SupplyCoupledBalancedGramReg,
     SupplyCoupledDiagnostics,
     balanced_gramreg_loss,
+    contact_transitive_gramreg_loss,
     controllable_supply_coupling_loss,
     kalman_minimal_gramreg_loss,
 )
@@ -69,17 +72,19 @@ from jepa_gramreg.numerics import (
     temporal_variance_fraction,
 )
 from jepa_gramreg.subspace_flow import (
+    ContactTransitiveDiagnostics,
     GramianSubspaceFlowPredictor,
     KalmanSubspaceDiagnostics,
     ProcrustesSubspaceAnchor,
     SubspaceFlowDiagnostics,
     SubspaceRankDiagnostics,
     align_subspace_procrustes,
+    infer_contact_transitive_subspace,
     infer_controllable_subspace,
     infer_kalman_task_subspace,
 )
 
-__version__ = "1.0.1"
+__version__ = "1.1.0"
 
 __all__ = [
     "__version__",
@@ -89,6 +94,9 @@ __all__ = [
     "AtlasGramReg",
     "BalancedGramReg",
     "BlockSumRoundTripDriftTrigger",
+    "ContactTransitiveDiagnostics",
+    "ContactTransitiveGramReg",
+    "ContactTransitiveGramRegDiagnostics",
     "DINOv2ControlAdapter",
     "DirectedLatentMetric",
     "DriftDecision",
@@ -127,6 +135,7 @@ __all__ = [
     "compute_controllability_gramian",
     "compute_gramian_spectrum_fast",
     "conditional_action_variance_diagnostic",
+    "contact_transitive_gramreg_loss",
     "controllable_supply_coupling_loss",
     "effective_rank",
     "estimate_linear_dynamics_ridge",
@@ -135,6 +144,7 @@ __all__ = [
     "farthest_point_chart_indices",
     "fit_affine_dynamics_ridge",
     "gramian_curiosity_reward",
+    "infer_contact_transitive_subspace",
     "infer_controllable_subspace",
     "infer_kalman_task_subspace",
     "kalman_minimal_gramreg_loss",
