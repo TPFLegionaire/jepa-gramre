@@ -4,7 +4,8 @@ Contact-Transitive & Kalman minimal-realization (Controllability + Observability
 
 [![CI](https://github.com/TPFLegionaire/jepa-gramre/actions/workflows/ci.yml/badge.svg)](https://github.com/TPFLegionaire/jepa-gramre/actions/workflows/ci.yml)
 [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/TPFLegionaire/jepa-gramre/blob/main/notebooks/jepa_gramreg_quickstart.ipynb)
-[![Zenodo DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25316851.svg)](https://doi.org/10.5281/zenodo.25316851)
+[![Zenodo Paper 2 DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25464878.svg)](https://doi.org/10.5281/zenodo.25464878)
+[![Zenodo Paper 1 DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25316851.svg)](https://doi.org/10.5281/zenodo.25316851)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Lean 4.36.0](https://img.shields.io/badge/Lean-4.36.0%20(13%20theorems%2C%200%20sorry%2C%200%20custom%20axioms)-blue.svg)](lean/)
 [![Version](https://img.shields.io/badge/Release-v1.1.0-16a34a.svg)](pyproject.toml)
@@ -747,6 +748,15 @@ python benchmarks/v04_benchmarks_and_cards.py
 If you use `jepa-gramreg`, `Balanced-GramReg`, `SupplyCoupledBalancedGramReg`, `KalmanMinimalGramReg`, `ContactTransitiveGramReg`, `BlockSumRoundTripDriftTrigger`, `Atlas-GramReg`, `PretrainedViTGramRegAdapter`, `GramianSubspaceFlowPredictor`, `GramianCuriosityExplorer`, `infer_controllable_subspace`, `infer_kalman_task_subspace`, `infer_contact_transitive_subspace`, or `LeRobotGramRegWorldModel` in academic or industrial work, cite:
 
 ```bibtex
+@misc{boissiere2026contacttransitivejepa,
+  title        = {Contact-Transitive and Kalman Minimal-Realization World Models: Escaping Background Collapse, Symmetric Bifurcations, Noisy-TV Traps, Pre-Contact Blindness, and Ego-Shadow Illusions in JEPAs},
+  author       = {Boissiere, Manuel},
+  year         = {2026},
+  publisher    = {Zenodo},
+  doi          = {10.5281/zenodo.25464878},
+  url          = {https://zenodo.org/records/25464878}
+}
+
 @misc{boissiere2026balancedgramreg,
   title        = {Balanced-GramReg: Reconciling Collapse Prevention and Unstable Continuous Control in Joint-Embedding Predictive Architectures},
   author       = {Boissiere, Manuel},
