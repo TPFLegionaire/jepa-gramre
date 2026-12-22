@@ -522,6 +522,7 @@ def infer_contact_transitive_subspace(
     fisher_wachter_safety: float = 1.35,
     impulse_cca_safety: float = 1.65,
     min_free_persistence_r2: float = 0.25,
+    min_contact_event_fraction: float = 0.015,
     include_precontact_observability: bool = True,
     obs_mp_safety: float = 1.30,
     ctc_quench_deadzone: bool = False,
@@ -546,6 +547,10 @@ def infer_contact_transitive_subspace(
          `5%` non-Gaussian bursty Noisy-TV scene cuts identically for Newtonian recoil and zero-recoil arms.
     """
     orig_dt = z_t.dtype if z_t.dtype.is_floating_point else torch.float32
+    if not (math.isfinite(min_contact_event_fraction) and 0.0 <= float(min_contact_event_fraction) < 1.0):
+        raise ValueError(
+            f"min_contact_event_fraction must be finite in [0.0, 1.0), got {min_contact_event_fraction!r}."
+        )
     # Deduplicate exact repeated transitions (e.g. from replacement-sampled SGD minibatches or rolling FIFO windows)
     # before estimating precision-studentized dynamics and trimmed Free-Space quantiles.
     if int(z_t.shape[0]) >= 64 and int(z_t.shape[1]) >= 1:
@@ -881,6 +886,12 @@ def infer_contact_transitive_subspace(
                 chi2_act / (chi2_act.median() + 1.0e-8),
             )
             n_above = int((score_ev > float(event_score_threshold)).sum().item())
+            min_required_events = (
+                max(2, int(math.ceil(float(min_contact_event_fraction) * float(n))))
+                if min_contact_event_fraction > 0.0
+                else 0
+            )
+            zero_contact_fallback = n_above < min_required_events
             min_ev = min(max(16, n // 10), max(8, n - 8))
             max_ev = max(min_ev, min(n - 4, int(round(0.30 * n))))
             k_ev = max(min_ev, min(max_ev, max(n_above, int(round(0.12 * n)))))
@@ -899,7 +910,9 @@ def infer_contact_transitive_subspace(
             c_e = min(0.75, math.sqrt(float(d_rem) / max(float(k_ev), 16.0)))
             c_f = min(0.65, math.sqrt(float(d_rem) / max(float(n_f), 32.0)))
             wachter_f_edge = float(fisher_wachter_safety) * bulk_floor * (((1.0 + c_e) / max(1.0 - c_f, 0.25)) ** 2)
-            n_cand = int((f_desc > wachter_f_edge).sum().item())
+            # Unified zero-contact auto-fallback: if heavy-tailed contact spikes fall below min_required_events,
+            # smoothly degenerate to Balanced-GramReg + holonomic shadow pruning when obs_targets is None.
+            n_cand = int((f_desc > wachter_f_edge).sum().item()) if not zero_contact_fallback else 0
 
             # Step 4: Full-Sample Canonical Actuator-Impulse Unmixing & Free-Space State Persistence
             if n_cand > 0:
@@ -972,9 +985,10 @@ def infer_contact_transitive_subspace(
         d_ctc = int(u_ctc_64.shape[1])
 
         # Step 5: Optional backward-compatible pre-contact observability union (Theorem 12 superset)
-        # Evaluated strictly on ego-holonomy-cleaned persistent coordinates so curved shadows never enter!
+        # Evaluated strictly on ego-holonomy-cleaned persistent coordinates (skipped under undirected zero-contact fallback unless explicit obs_targets are given).
         u_obs_64 = torch.zeros((d_amb, 0), device=z0.device, dtype=torch.float64)
-        if include_precontact_observability and (d_ctrl + d_ctc) < cap:
+        skip_step5 = (d_rem > 0 and n >= 48 and zero_contact_fallback and obs_targets is None)
+        if include_precontact_observability and not skip_step5 and (d_ctrl + d_ctc) < cap:
             u_base = _orthonormal_cols_sign_canonical(torch.cat([uc, u_ctc_64], dim=1)) if d_ctc > 0 else uc
             d_base = int(u_base.shape[1])
             if d_base < d_amb:

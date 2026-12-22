@@ -57,3 +57,9 @@ lean_lib «ContactTransitiveStatement» where
 
 @[default_target]
 lean_lib «ContactTransitiveProof» where
+
+@[default_target]
+lean_lib «HierarchicalStatement» where
+
+@[default_target]
+lean_lib «HierarchicalProof» where

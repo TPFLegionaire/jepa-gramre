@@ -1,0 +1,319 @@
+{
+  "benchmark": "v12_hjepa_detour_benchmarks",
+  "version": "1.2.0",
+  "lean_theorem": "theorem14_hierarchical_gramian_subgoal_proof",
+  "device": "NVIDIA GeForce RTX 3090",
+  "seeds": [
+    11,
+    23,
+    37,
+    53,
+    71
+  ],
+  "elapsed_sec": 860.55,
+  "benchmark_2a_16d_u_trap_detour": {
+    "u_trap_escape_success_pct": {
+      "greedy_subspace_mpc": {
+        "mean": 0.0,
+        "std": 0.0,
+        "per_seed": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "subspace_flow_no_subgoals": {
+        "mean": 0.0,
+        "std": 0.0,
+        "per_seed": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "ambient_sfa_hjepa": {
+        "mean": 0.0,
+        "std": 0.0,
+        "per_seed": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "lewm_sigreg_hjepa": {
+        "mean": 0.94,
+        "std": 0.76,
+        "per_seed": [
+          0.0,
+          1.56,
+          0.0,
+          1.56,
+          1.56
+        ]
+      },
+      "h_gramreg_v12": {
+        "mean": 75.31,
+        "std": 5.36,
+        "per_seed": [
+          78.12,
+          79.69,
+          73.44,
+          65.62,
+          79.69
+        ]
+      }
+    },
+    "terminal_goal_error": {
+      "greedy_subspace_mpc": {
+        "mean": 0.43,
+        "std": 0.0,
+        "per_seed": [
+          0.43,
+          0.43,
+          0.43,
+          0.42,
+          0.43
+        ]
+      },
+      "subspace_flow_no_subgoals": {
+        "mean": 0.43,
+        "std": 0.0,
+        "per_seed": [
+          0.43,
+          0.43,
+          0.43,
+          0.43,
+          0.43
+        ]
+      },
+      "ambient_sfa_hjepa": {
+        "mean": 1.02,
+        "std": 0.19,
+        "per_seed": [
+          0.91,
+          1.17,
+          0.75,
+          0.97,
+          1.28
+        ]
+      },
+      "lewm_sigreg_hjepa": {
+        "mean": 0.93,
+        "std": 0.04,
+        "per_seed": [
+          0.99,
+          0.91,
+          0.92,
+          0.87,
+          0.95
+        ]
+      },
+      "h_gramreg_v12": {
+        "mean": 0.13,
+        "std": 0.01,
+        "per_seed": [
+          0.11,
+          0.15,
+          0.13,
+          0.14,
+          0.12
+        ]
+      }
+    },
+    "macro_subspace_true_xy_r2_pct": {
+      "greedy_subspace_mpc": {
+        "mean": 99.82,
+        "std": 0.04,
+        "per_seed": [
+          99.8,
+          99.8,
+          99.8,
+          99.8,
+          99.9
+        ]
+      },
+      "subspace_flow_no_subgoals": {
+        "mean": 99.82,
+        "std": 0.04,
+        "per_seed": [
+          99.8,
+          99.8,
+          99.8,
+          99.8,
+          99.9
+        ]
+      },
+      "ambient_sfa_hjepa": {
+        "mean": 26.18,
+        "std": 10.21,
+        "per_seed": [
+          19.6,
+          44.2,
+          22.7,
+          29.6,
+          14.8
+        ]
+      },
+      "lewm_sigreg_hjepa": {
+        "mean": 14.1,
+        "std": 0.42,
+        "per_seed": [
+          13.5,
+          14.1,
+          14.7,
+          13.8,
+          14.4
+        ]
+      },
+      "h_gramreg_v12": {
+        "mean": 99.82,
+        "std": 0.04,
+        "per_seed": [
+          99.8,
+          99.8,
+          99.8,
+          99.8,
+          99.9
+        ]
+      }
+    },
+    "zero_contact_auto_ranks": [
+      "2+0=2",
+      "2+0=2",
+      "2+0=2",
+      "2+0=2",
+      "2+0=2"
+    ]
+  },
+  "benchmark_2b_visual_barrier_puck_detour": {
+    "full_robowild_barrier_detour_success_pct": {
+      "act_official": {
+        "mean": 0.0,
+        "std": 0.0,
+        "per_seed": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "diffusion_official": {
+        "mean": 0.0,
+        "std": 0.0,
+        "per_seed": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "lewm_ambient_hjepa": {
+        "mean": 0.0,
+        "std": 0.0,
+        "per_seed": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "jepa_gramreg_v02_direct": {
+        "mean": 4.17,
+        "std": 8.33,
+        "per_seed": [
+          20.83,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "jepa_gramreg_v02_h_gramreg": {
+        "mean": 5.83,
+        "std": 11.67,
+        "per_seed": [
+          29.17,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      }
+    },
+    "full_robowild_terminal_puck_error": {
+      "act_official": {
+        "mean": 0.75,
+        "std": 0.01,
+        "per_seed": [
+          0.73,
+          0.75,
+          0.76,
+          0.75,
+          0.75
+        ]
+      },
+      "diffusion_official": {
+        "mean": 0.9,
+        "std": 0.07,
+        "per_seed": [
+          0.8,
+          1.02,
+          0.86,
+          0.89,
+          0.94
+        ]
+      },
+      "lewm_ambient_hjepa": {
+        "mean": 0.73,
+        "std": 0.02,
+        "per_seed": [
+          0.72,
+          0.73,
+          0.75,
+          0.71,
+          0.72
+        ]
+      },
+      "jepa_gramreg_v02_direct": {
+        "mean": 0.68,
+        "std": 0.14,
+        "per_seed": [
+          0.4,
+          0.72,
+          0.76,
+          0.75,
+          0.75
+        ]
+      },
+      "jepa_gramreg_v02_h_gramreg": {
+        "mean": 0.66,
+        "std": 0.16,
+        "per_seed": [
+          0.37,
+          0.59,
+          0.81,
+          0.74,
+          0.79
+        ]
+      }
+    },
+    "discovered_ctc_ranks": [
+      "2+2=4",
+      "2+2=4",
+      "2+2=4",
+      "2+0=2",
+      "2+2=4"
+    ],
+    "rollout_gif": "D:\\antigravity projects\\first project AG\\lerobot_policy_jepa_gramreg\\docs\\assets\\hjepa_barrier_detour_rollout.gif"
+  },
+  "figure_png": "D:\\antigravity projects\\first project AG\\jepa-gramreg\\docs\\assets\\card15_v12_hjepa_detour_benchmarks.png"
+}

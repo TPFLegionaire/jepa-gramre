@@ -647,6 +647,7 @@ def contact_transitive_gramreg_loss(
     free_space_quantile: float = 0.68,
     fisher_wachter_safety: float = 1.35,
     impulse_cca_safety: float = 1.65,
+    min_contact_event_fraction: float = 0.015,
     include_precontact_observability: bool = True,
     obs_mp_safety: float = 1.30,
     ctc_state_var_floor: float = 0.03,
@@ -737,6 +738,7 @@ def contact_transitive_gramreg_loss(
                 free_space_quantile=free_space_quantile,
                 fisher_wachter_safety=fisher_wachter_safety,
                 impulse_cca_safety=impulse_cca_safety,
+                min_contact_event_fraction=min_contact_event_fraction,
                 include_precontact_observability=include_precontact_observability,
                 obs_mp_safety=obs_mp_safety,
                 ctc_quench_deadzone=(not use_preproj_anchor),
@@ -1004,6 +1006,7 @@ class ContactTransitiveGramReg(nn.Module):
         free_space_quantile: float = 0.68,
         fisher_wachter_safety: float = 1.35,
         impulse_cca_safety: float = 1.65,
+        min_contact_event_fraction: float = 0.015,
         include_precontact_observability: bool = True,
         obs_mp_safety: float = 1.30,
         ctc_state_var_floor: float = 0.03,
@@ -1017,6 +1020,10 @@ class ContactTransitiveGramReg(nn.Module):
         force_cpu_eigh: bool = False,
     ) -> None:
         super().__init__()
+        if not (math.isfinite(min_contact_event_fraction) and 0.0 <= float(min_contact_event_fraction) < 1.0):
+            raise ValueError(
+                f"min_contact_event_fraction must be finite in [0.0, 1.0), got {min_contact_event_fraction!r}."
+            )
         self.horizon = int(horizon)
         self.temper_alpha = float(temper_alpha)
         self.nullspace_weight = float(nullspace_weight)
@@ -1025,6 +1032,7 @@ class ContactTransitiveGramReg(nn.Module):
         self.free_space_quantile = float(free_space_quantile)
         self.fisher_wachter_safety = float(fisher_wachter_safety)
         self.impulse_cca_safety = float(impulse_cca_safety)
+        self.min_contact_event_fraction = float(min_contact_event_fraction)
         self.include_precontact_observability = bool(include_precontact_observability)
         self.obs_mp_safety = float(obs_mp_safety)
         self.ctc_state_var_floor = float(ctc_state_var_floor)
@@ -1153,6 +1161,7 @@ class ContactTransitiveGramReg(nn.Module):
             free_space_quantile=self.free_space_quantile,
             fisher_wachter_safety=self.fisher_wachter_safety,
             impulse_cca_safety=self.impulse_cca_safety,
+            min_contact_event_fraction=self.min_contact_event_fraction,
             include_precontact_observability=self.include_precontact_observability,
             obs_mp_safety=self.obs_mp_safety,
             ctc_state_var_floor=self.ctc_state_var_floor,

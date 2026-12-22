@@ -27,6 +27,11 @@ from jepa_gramreg.gramreg import (
     controllable_supply_coupling_loss,
     kalman_minimal_gramreg_loss,
 )
+from jepa_gramreg.hierarchical import (
+    HierarchicalGramianPlanner,
+    HierarchicalSubgoalDiagnostics,
+    filter_macro_slow_modes_in_world,
+)
 from jepa_gramreg.integrations import (
     DINOv2ControlAdapter,
     EBJEPAGramRegLoss,
@@ -84,7 +89,7 @@ from jepa_gramreg.subspace_flow import (
     infer_kalman_task_subspace,
 )
 
-__version__ = "1.1.0"
+__version__ = "1.2.0"
 
 __all__ = [
     "__version__",
@@ -109,6 +114,8 @@ __all__ = [
     "GramianCuriosityExplorer",
     "GramianMahalanobisMetric",
     "GramianSubspaceFlowPredictor",
+    "HierarchicalGramianPlanner",
+    "HierarchicalSubgoalDiagnostics",
     "KalmanGramRegDiagnostics",
     "KalmanMinimalGramReg",
     "KalmanSubspaceDiagnostics",
@@ -142,6 +149,7 @@ __all__ = [
     "extract_lerobot_transition_batch",
     "extract_spatial_patch_tokens",
     "farthest_point_chart_indices",
+    "filter_macro_slow_modes_in_world",
     "fit_affine_dynamics_ridge",
     "gramian_curiosity_reward",
     "infer_contact_transitive_subspace",
