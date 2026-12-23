@@ -10,9 +10,12 @@ from jepa_gramreg.atlas import (
 )
 from jepa_gramreg.belief import (
     BeliefFilterDiagnostics,
+    ComplementaryStereoDiagnostics,
     KalmanWorldBeliefFilter,
+    LocalRetinaContrastNorm,
     compute_camera_image_gate,
     compute_spatial_softmax_precision,
+    infer_complementary_stereo_subspace,
 )
 from jepa_gramreg.curiosity import (
     GramianCuriosityDiagnostics,
@@ -95,7 +98,7 @@ from jepa_gramreg.subspace_flow import (
     infer_kalman_task_subspace,
 )
 
-__version__ = "1.3.0"
+__version__ = "1.4.0"
 
 __all__ = [
     "__version__",
@@ -106,6 +109,7 @@ __all__ = [
     "BalancedGramReg",
     "BeliefFilterDiagnostics",
     "BlockSumRoundTripDriftTrigger",
+    "ComplementaryStereoDiagnostics",
     "ContactTransitiveDiagnostics",
     "ContactTransitiveGramReg",
     "ContactTransitiveGramRegDiagnostics",
@@ -133,6 +137,7 @@ __all__ = [
     "LeRobotTransitionBatch",
     "LeRobotWorldModelOutput",
     "LocalChartLQRAtlas",
+    "LocalRetinaContrastNorm",
     "NullspaceGramianAdapter",
     "PretrainedViTGramRegAdapter",
     "ProcrustesSubspaceAnchor",
@@ -162,6 +167,7 @@ __all__ = [
     "filter_macro_slow_modes_in_world",
     "fit_affine_dynamics_ridge",
     "gramian_curiosity_reward",
+    "infer_complementary_stereo_subspace",
     "infer_contact_transitive_subspace",
     "infer_controllable_subspace",
     "infer_kalman_task_subspace",

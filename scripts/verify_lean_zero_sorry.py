@@ -32,6 +32,7 @@ AUDITED_DECLARATIONS: list[tuple[str, str, str]] = [
     ("Theorem 13 (Contact-Transitive Controllability & Holonomic Ego-Motion Immunity)", "ContactTransitiveProof.lean", "theorem13_contact_transitive_and_holonomic_proof"),
     ("Theorem 14 (Hierarchical Gramian Subgoal Reachability & Slow-Distractor Immunity)", "HierarchicalProof.lean", "theorem14_hierarchical_gramian_subgoal_proof"),
     ("Theorem 15 (Multi-Camera Occlusion Belief Filtering & Object Permanence in U_world)", "OcclusionBeliefProof.lean", "theorem15_occlusion_world_belief_proof"),
+    ("Theorem 16 (Complementary 3D Stereo Observability & Anisotropic Precision-Gated Multi-View Fusion)", "StereoBeliefProof.lean", "theorem16_complementary_stereo_belief_proof"),
 ]
 
 

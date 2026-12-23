@@ -69,3 +69,9 @@ lean_lib «OcclusionBeliefStatement» where
 
 @[default_target]
 lean_lib «OcclusionBeliefProof» where
+
+@[default_target]
+lean_lib «StereoBeliefStatement» where
+
+@[default_target]
+lean_lib «StereoBeliefProof» where

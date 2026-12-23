@@ -182,7 +182,7 @@ def test_theorem15_total_occlusion_object_permanence_and_clutter_free_velocity()
 
 
 def test_gradio_space_v13_hjepa_and_occlusion_belief_tab_renders_cleanly() -> None:
-    """Smoke-test Tab 3 of gradio_space_app.py (live Theorem 14 detour + Theorem 15 occlusion belief)."""
+    """Smoke-test Tab 3 of gradio_space_app.py (live Theorem 14 detour + Theorem 15 occlusion belief + Theorem 16 3D stereo)."""
     import importlib.util
     from pathlib import Path
 
@@ -193,15 +193,20 @@ def test_gradio_space_v13_hjepa_and_occlusion_belief_tab_renders_cleanly() -> No
     spec.loader.exec_module(mod)
 
     img, metrics = mod.run_live_hjepa_and_occlusion_belief_demo(25.0, 4.0)
-    assert img.shape == (300, 620, 3) and img.dtype.name == "uint8"
+    assert img.shape == (300, 880, 3) and img.dtype.name == "uint8"
     t14 = metrics["theorem14_hjepa_voronoi_detour"]
     t15 = metrics["theorem15_occlusion_belief_filter"]
+    t16 = metrics["theorem16_complementary_3d_stereo"]
     assert t14["voronoi_nodes_built"] >= 40
     # Waypoints must route laterally around |x| > 0.48 rather than tunneling straight through x = 0 wall
     max_lat = max(abs(w[0]) for w in t14["detour_waypoints_xy"])
     assert max_lat > 0.48
     assert t15["kalman_world_belief_occlusion_mse"] < 1.0e-5
     assert t15["unweighted_concat_occlusion_mse"] > 0.5
+    assert t16["complementary_rank"] == 2
+    assert t16["arm_z_and_target_z_energy_pct"] > 95.0
+    assert t16["anisotropic_directional_bias_sq"] == 0.0
+    assert t16["isotropic_foreshortening_bias_sq"] > 0.5
 
 
 def test_partial_env_mask_reset_nan_cleanup_and_t0_episode_semantics() -> None:

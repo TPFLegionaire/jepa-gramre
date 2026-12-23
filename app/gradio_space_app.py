@@ -1,4 +1,4 @@
-"""Interactive 4-tab Gradio / Hugging Face Space application for `jepa-gramreg` (v1.3.0+).
+"""Interactive 4-tab Gradio / Hugging Face Space application for `jepa-gramreg` (v1.4.0+).
 
 Allows researchers and practitioners to:
   1. Render live video-distracted 3D MuJoCo (`dm_control`, when installed locally) or 2D rigid-body
@@ -35,6 +35,7 @@ from jepa_gramreg import (
     SupplyCoupledBalancedGramReg,
     compute_gramian_spectrum_fast,
     estimate_linear_dynamics_ridge,
+    infer_complementary_stereo_subspace,
     infer_contact_transitive_subspace,
     infer_controllable_subspace,
     infer_kalman_task_subspace,
@@ -47,6 +48,16 @@ RESULTS_V05_PATH = RESULTS_DIR / "v05_dinov2_benchmark_results.json"
 DEFAULT_RES = 140  # 10x10 DINOv2-S/14 patch grid
 
 RESULT_VISUAL_MAP: dict[str, tuple[str, str, str]] = {
+    "v14_real_so101_stereo_results.json": (
+        "card18_v14_real_so101_stereo.png",
+        "card18_so101_v04_stereo_occlusion.gif",
+        "v1.4.0 Real Physical LeRobot SO-101 6-DoF Complementary 3D Stereo & Blackouts (Theorem 16)",
+    ),
+    "v14_mujoco_3d_stereo_results.json": (
+        "card19_v14_mujoco_3d_stereo.png",
+        "card19_mujoco_v04_3d_stereo_blackout.gif",
+        "v1.4.0 3D MuJoCo 4.2.0 6-DoF Complementary Stereo Spatial Reach & Blackouts (Theorem 16)",
+    ),
     "v13_real_so101_hardware_results.json": (
         "card17_v13_real_so101_hardware.png",
         "card17_so101_real_hardware_spotlight_occlusion.gif",
@@ -519,27 +530,64 @@ def run_live_hjepa_and_occlusion_belief_demo(
     naive_mse = float((naive_xy - true_traj).square().mean().item())
     belief_mse = float((belief_xy - true_traj).square().mean().item())
 
-    # Render crisp 2-panel PIL graphic
-    w_im, h_im = 620, 300
+    # 3. Theorem 16: Complementary 3D Stereo (ee_z + tgt_z) & Anisotropic Directional Precision
+    n_st = 320
+    ee_3d = torch.randn((n_st, 3), generator=g) * 0.65
+    tgt_3d = torch.randn((n_st, 3), generator=g) * 0.60
+    act_3d = 0.80 * (tgt_3d - ee_3d) + 0.30 * torch.randn((n_st, 3), generator=g)
+    ee_3d_n = 0.82 * ee_3d + 0.50 * act_3d + 0.02 * torch.randn((n_st, 3), generator=g)
+    tgt_3d_n = tgt_3d + 0.01 * torch.randn((n_st, 3), generator=g)
+    h_top0 = torch.cat([ee_3d[:, :2], tgt_3d[:, :2]], dim=-1) + 0.02 * torch.randn((n_st, 4), generator=g)
+    h_top1 = torch.cat([ee_3d_n[:, :2], tgt_3d_n[:, :2]], dim=-1) + 0.02 * torch.randn((n_st, 4), generator=g)
+    ez2_m = ee_3d[:, 2:3].square().mean()
+    gl0 = 0.90 * ee_3d[:, 2:3] + 0.85 * (ee_3d[:, 2:3].square() - ez2_m) + 0.03 * torch.randn((n_st, 1), generator=g)
+    gl1 = 0.90 * ee_3d_n[:, 2:3] + 0.85 * (ee_3d_n[:, 2:3].square() - ez2_m) + 0.03 * torch.randn((n_st, 1), generator=g)
+    cl0 = torch.randn((n_st, 2), generator=g) * 3.8
+    cl1 = 0.96 * cl0 + 0.6 * torch.randn((n_st, 2), generator=g)
+    h_side0 = torch.cat([ee_3d[:, 1:2], ee_3d[:, 2:3], tgt_3d[:, 2:3], gl0, cl0], dim=-1)
+    h_side1 = torch.cat([ee_3d_n[:, 1:2], ee_3d_n[:, 2:3], tgt_3d_n[:, 2:3], gl1, cl1], dim=-1)
+    u_comp, _, st_diag = infer_complementary_stereo_subspace(
+        h_top0, h_top1, h_side0, h_side1, act_3d, max_complementary_dim=4, horizon=4
+    )
+    ch_energy = (u_comp.square().sum(dim=1) / u_comp.square().sum().clamp_min(1.0e-8)).tolist()
+
+    w_true_3d = torch.tensor([[1.2, -0.9, 2.4]])
+    cam_3d_obs = torch.stack([torch.tensor([[1.2, -0.9, 0.0]]), torch.tensor([[1.2, 0.0, 2.4]])], dim=1)
+    iso_bf = KalmanWorldBeliefFilter(3, 2, init_prior_precision=1.0, init_camera_precision=3.0, anisotropic_precision=False)
+    ani_bf = KalmanWorldBeliefFilter(
+        3,
+        2,
+        init_prior_precision=1.0,
+        init_camera_precision=3.0,
+        anisotropic_precision=True,
+        camera_obs_mask=torch.tensor([[1.0, 1.0, 0.0], [1.0, 0.0, 1.0]]),
+    )
+    w_iso_o, _, _ = iso_bf.fuse_single_step(cam_3d_obs, torch.ones((1, 2)), w_prior=w_true_3d)
+    w_ani_o, _, _ = ani_bf.fuse_single_step(cam_3d_obs, torch.ones((1, 2)), w_prior=w_true_3d)
+    iso_bias_sq = float((w_iso_o - w_true_3d).square().sum().item())
+    ani_bias_sq = float((w_ani_o - w_true_3d).square().sum().item())
+
+    # Render crisp 3-panel PIL graphic
+    w_im, h_im = 880, 300
     img = Image.new("RGB", (w_im, h_im), (15, 23, 42))
     dr = ImageDraw.Draw(img)
-    dr.rectangle((14, 38, 300, 286), outline=(71, 85, 105), width=1)
-    dr.rectangle((320, 38, 606, 286), outline=(71, 85, 105), width=1)
-    dr.text((22, 46), "Theorem 14: H-GramReg Voronoi Detour", fill=(226, 232, 240))
-    dr.text((328, 46), "Theorem 15: Occlusion Belief Permanence", fill=(226, 232, 240))
+    dr.rectangle((12, 38, 286, 286), outline=(71, 85, 105), width=1)
+    dr.rectangle((302, 38, 576, 286), outline=(71, 85, 105), width=1)
+    dr.rectangle((592, 38, 868, 286), outline=(71, 85, 105), width=1)
+    dr.text((20, 46), "Thm 14: H-GramReg Voronoi Detour", fill=(226, 232, 240))
+    dr.text((310, 46), "Thm 15: Occlusion Belief Permanence", fill=(226, 232, 240))
+    dr.text((600, 46), f"Thm 16: 3D Stereo U_{{1\\0}} (rank={st_diag.complementary_rank})", fill=(226, 232, 240))
 
     def _map_l(xv: float, yv: float) -> tuple[int, int]:
-        return int(157 + xv * 185), int(168 - yv * 175)
+        return int(149 + xv * 175), int(168 - yv * 175)
 
     w_x0, w_y0 = _map_l(-0.48, 0.09)
     w_x1, w_y1 = _map_l(0.48, -0.09)
     dr.rectangle((w_x0, w_y0, w_x1, w_y1), fill=(100, 116, 139), outline=(203, 213, 225))
     sx, sy = _map_l(0.0, -0.34)
     gx, gy = _map_l(0.0, 0.42)
-    # Red greedy straight-line trap into wall
     _, wy_trap = _map_l(0.0, -0.11)
     dr.line((sx, sy, sx, wy_trap), fill=(239, 68, 68), width=3)
-    # Green Voronoi geodesic subgoal chain around barrier
     pts_px = [_map_l(px, py) for px, py in waypoints_xy]
     for i_p in range(len(pts_px) - 1):
         dr.line((*pts_px[i_p], *pts_px[i_p + 1]), fill=(34, 197, 94), width=3)
@@ -548,9 +596,8 @@ def run_live_hjepa_and_occlusion_belief_demo(
     dr.ellipse((gx - 6, gy - 6, gx + 6, gy + 6), outline=(34, 197, 94), width=2)
 
     def _map_r(xv: float, yv: float) -> tuple[int, int]:
-        return int(463 + xv * 185), int(185 - yv * 165)
+        return int(439 + xv * 175), int(185 - yv * 165)
 
-    # Shade blackout intervals along trajectory
     true_px = [_map_r(float(true_traj[t, 0].item()), float(true_traj[t, 1].item())) for t in range(t_steps)]
     naive_px = [
         _map_r(
@@ -565,6 +612,15 @@ def run_live_hjepa_and_occlusion_belief_demo(
         dr.line((*naive_px[t], *naive_px[t + 1]), fill=(239, 68, 68), width=2)
         dr.line((*bel_px[t], *bel_px[t + 1]), fill=(34, 197, 94), width=3)
 
+    bar_names = ["ShY", "eeZ", "tgZ", "Glr", "Cl1", "Cl2"]
+    bar_cols = [(148, 163, 184), (34, 197, 94), (56, 189, 248), (239, 68, 68), (245, 158, 11), (245, 158, 11)]
+    for bi_s in range(6):
+        bx0 = 608 + bi_s * 42
+        bh = int(round(max(2.0, ch_energy[bi_s] * 175.0)))
+        dr.rectangle((bx0, 252 - bh, bx0 + 28, 252), fill=bar_cols[bi_s], outline=(226, 232, 240))
+        dr.text((bx0 + 3, 258), bar_names[bi_s], fill=(203, 213, 225))
+    dr.text((604, 70), f"Aniso 3D Bias: {ani_bias_sq:.6f} (vs Iso {iso_bias_sq:.2f})", fill=(134, 239, 172))
+
     metrics = {
         "theorem14_hjepa_voronoi_detour": {
             "slow_background_drift_scale": round(float(slow_drift_scale), 2),
@@ -578,6 +634,13 @@ def run_live_hjepa_and_occlusion_belief_demo(
             "active_camera_fraction": round(float(b_diag.active_camera_fraction), 3),
             "total_dual_blackout_fraction": round(float(b_diag.total_blackout_fraction), 3),
             "clutter_free_velocity_norm": round(float(vel_seq.norm(dim=-1).mean().item()), 4),
+        },
+        "theorem16_complementary_3d_stereo": {
+            "complementary_rank": int(st_diag.complementary_rank),
+            "arm_z_and_target_z_energy_pct": round((ch_energy[1] + ch_energy[2]) * 100.0, 2),
+            "glare_and_clutter_leak_pct": round(sum(ch_energy[3:]) * 100.0, 3),
+            "isotropic_foreshortening_bias_sq": round(iso_bias_sq, 4),
+            "anisotropic_directional_bias_sq": round(ani_bias_sq, 8),
         },
     }
     return np.asarray(img, dtype=np.uint8), metrics
@@ -689,6 +752,8 @@ def build_gradio_blocks() -> Any:
         (
             cand
             for cand in (
+                "v14_real_so101_stereo_results.json",
+                "v14_mujoco_3d_stereo_results.json",
                 "v13_real_so101_hardware_results.json",
                 "v13_mujoco_dualcam_occlusion_results.json",
                 "v12_hjepa_detour_results.json",
@@ -705,15 +770,15 @@ def build_gradio_blocks() -> Any:
     _, init_gif_html, init_res_json = resolve_benchmark_visual_bundle(default_res_file)
 
     with gr.Blocks(
-        title="jepa-gramreg v1.3.0: Contact-Transitive, H-JEPA Detour & Occlusion-Persistent JEPA World Models",
+        title="jepa-gramreg v1.4.0: Complementary 3D Stereo, Occlusion-Persistent & H-JEPA World Models",
     ) as demo:
         gr.HTML(
             '<div style="padding-right:340px;line-height:1.5;">'
-            '<h2 style="margin:0 0 6px 0;"><code>jepa-gramreg v1.3.0</code> &amp; <code>lerobot-policy-jepa-gramreg v0.3.0</code></h2>'
-            "<p style=\"margin:0 0 8px 0;\">Contact-Transitive &amp; Controllability-Observability Gramian regularization, "
-            "Multi-Camera Occlusion Belief Filtering, H-JEPA Voronoi Subgoal Detours, Auto-Rank Subspace Flow, and real physical "
+            '<h2 style="margin:0 0 6px 0;"><code>jepa-gramreg v1.4.0</code> &amp; <code>lerobot-policy-jepa-gramreg v0.4.0</code></h2>'
+            "<p style=\"margin:0 0 8px 0;\">Complementary 3D Stereo &amp; Contact-Transitive Gramian regularization, "
+            "Anisotropic Multi-Camera Occlusion Belief Filtering, H-JEPA Voronoi Subgoal Detours, Auto-Rank Subspace Flow, and real physical "
             "Hugging Face <code>LeRobot</code> <code>SO-101</code> hardware control, backed by "
-            "<strong>15 machine-checked Lean 4.36.0 theorems</strong> (<code>0 sorry</code>, <code>0</code> custom axioms). "
+            "<strong>16 machine-checked Lean 4.36.0 theorems</strong> (<code>0 sorry</code>, <code>0</code> custom axioms). "
             '<a href="https://github.com/TPFLegionaire/jepa-gramre" target="_blank">Core GitHub</a> · '
             '<a href="https://github.com/TPFLegionaire/lerobot_policy_jepa_gramreg" target="_blank">LeRobot Plugin</a> · '
             '<a href="https://huggingface.co/ManuelBoissiere/lerobot-jepa-gramreg-v02" target="_blank">HF Pretrained Model</a> · '
@@ -807,22 +872,23 @@ def build_gradio_blocks() -> Any:
                 outputs=[sim_img, sim_json],
             )
 
-        with gr.Tab("3. Live H-JEPA Detour & Occlusion Belief (Theorems 14 & 15)"):
+        with gr.Tab("3. Live H-JEPA Detour, Occlusion Belief & 3D Stereo (Theorems 14-16)"):
             gr.Markdown(
                 "Runs live PyTorch `HierarchicalGramianPlanner` (Theorem 14 Voronoi barrier detour immune to `25x` "
-                "`0.998` slow background drift) and `KalmanWorldBeliefFilter` (Theorem 15 single-camera blackout "
-                "immunity and dual-camera object permanence coasting on causal `U_world` dynamics)."
+                "`0.998` slow background drift), `KalmanWorldBeliefFilter` (Theorem 15 single- and dual-camera blackout "
+                "object permanence), and `infer_complementary_stereo_subspace` + `anisotropic_precision=True` "
+                "(Theorem 16 orthogonal 3D `ee_z + tgt_z` discovery rejecting curved 3D glare and foreshortening bias)."
             )
             with gr.Row():
                 drift_slider = gr.Slider(5.0, 40.0, value=25.0, step=1.0, label="Slow Background Drift Scale (ker W_H)")
                 spike_slider = gr.Slider(1.0, 8.0, value=4.0, step=0.5, label="Occluded Camera Corruption Spike")
-            hj_btn = gr.Button("Run Live H-JEPA Voronoi Detour & Occlusion Belief Filter (~0.2s)", variant="primary")
+            hj_btn = gr.Button("Run Live H-JEPA Detour, Occlusion Belief & 3D Stereo (~0.2s)", variant="primary")
             hj_img = gr.Image(
-                label="Left: H-GramReg Barrier Detour vs Red Greedy Trap | Right: Belief Permanence (Green) vs Red Concat Collapse",
+                label="Left: H-GramReg Barrier Detour | Center: Occlusion Permanence | Right: 3D Stereo U_{1\\0} Energy",
                 interactive=False,
             )
             hj_json = gr.JSON(
-                label="Live Theorems 14 & 15 Telemetry (Voronoi Waypoints & Occlusion MSE Contraction)",
+                label="Live Theorems 14, 15 & 16 Telemetry (Voronoi Waypoints, Occlusion MSE & Complementary 3D Stereo)",
             )
             hj_btn.click(
                 fn=run_live_hjepa_and_occlusion_belief_demo,

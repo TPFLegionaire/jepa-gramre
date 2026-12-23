@@ -130,6 +130,7 @@ def infer_controllable_subspace(
     studentize_innovations: bool = True,
     include_bilinear_actions: bool = False,
     quenched_var_floor: float = 1.0e-6,
+    resid_var_floor: float | None = None,
 ) -> tuple[Tensor, SubspaceRankDiagnostics]:
     """Infer an orthonormal controllable basis `U_ctrl [D, d]` and controllable rank `d` (`v0.8.0`).
 
@@ -218,7 +219,10 @@ def infer_controllable_subspace(
         cov_z1 = (z1c.T @ z1c) / float(max(1, n))
         ev_r, vc_r = torch.linalg.eigh(0.5 * (cov_res + cov_res.T))
         med_ev = float(torch.median(torch.clamp(ev_r, min=1.0e-8)).item())
-        floor_ev = max(0.03 ** 2, min(0.08 ** 2, 0.05 * med_ev))
+        if resid_var_floor is not None:
+            floor_ev = max(float(resid_var_floor), 1.0e-7)
+        else:
+            floor_ev = max(0.03 ** 2, min(0.08 ** 2, 0.05 * med_ev))
         m_prec = (vc_r * (1.0 / torch.sqrt(torch.clamp(ev_r, min=floor_ev))).unsqueeze(0)) @ vc_r.T
 
         # O(D)-invariant whitened spectral norm clamp prevents spurious bursty modes from blowing up A^H
@@ -240,11 +244,19 @@ def infer_controllable_subspace(
         cand_dirs = m_prec @ evecs_desc
         cand_dirs = cand_dirs / torch.clamp(torch.linalg.norm(cand_dirs, dim=0, keepdim=True), min=1.0e-12)
         dof_scale = float(n) / max(float(n - d_amb - m_act), 8.0)
-        res_var_dir = ((cand_dirs.T @ cov_res) * cand_dirs.T).sum(dim=-1) * dof_scale
+        raw_res_dir = ((cand_dirs.T @ cov_res) * cand_dirs.T).sum(dim=-1)
+        res_var_dir = raw_res_dir * dof_scale
         tot_var_dir = torch.clamp(((cand_dirs.T @ cov_z1) * cand_dirs.T).sum(dim=-1), min=1.0e-12)
         r2_adj_dir = 1.0 - (res_var_dir / tot_var_dir)
 
+        # Scale-invariant 1-step conditional action partial R^2 protects 1:50 fine gripper joints whose
+        # innovation variance lies below floor_ev (0.03^2) while still flagging zero-action/foreshortened modes.
+        u_perp_z = u_std - u_hat_from_z
+        act_sig_dir = (((u_perp_z @ b_hat.T) @ cand_dirs).square()).mean(dim=0)
+        act_partial_r2 = act_sig_dir / torch.clamp(act_sig_dir + raw_res_dir, min=1.0e-12)
+
         m_prim = int(u0.shape[1])
+        act_r2_null_edge = max(0.06, 3.2 * float(m_prim) / max(float(n), 16.0))
         mp_base = ((1.0 + (float(d_amb) / max(float(n), 16.0)) ** 0.5) ** 2) * (
             float(m_prim) / max(float(n), 16.0)
         )
@@ -262,13 +274,14 @@ def infer_controllable_subspace(
                 and ev_prev / max(ev_cur, 1.0e-8) > 5.0
                 and float(r2_adj_dir[k].item()) < 0.75
             )
-            # Persistent zero-action modes (A ~ 1, B = 0) accumulate H-step OLS Wishart noise (~H * VIF * mp_thresh)
-            # despite high autoregressive R^2; a >120x spectral cliff below that VIF-adjusted edge rejects them cleanly.
+            # Persistent zero-action modes (A ~ 1, B = 0) or foreshortened optical-axis actions (k < m_prim)
+            # accumulate H-step OLS Wishart noise (~H * VIF * mp_thresh) despite high autoregressive R^2;
+            # requiring low scale-invariant 1-step conditional action partial R^2 protects 1:50 fine gripper joints.
             persistent_null_cliff = (
-                k >= m_prim
-                and ev_cur < 3.5 * float(horizon) * vif_action * mp_thresh
+                ev_cur < 3.5 * float(horizon) * vif_action * mp_thresh
                 and ev_cur < 0.005 * max(ev_top, 1.0e-8)
-                and ev_prev / max(ev_cur, 1.0e-8) > 120.0
+                and ev_prev / max(ev_cur, 1.0e-8) > 8.0
+                and float(act_partial_r2[k].item()) < act_r2_null_edge
             )
             if standard_cliff or persistent_null_cliff:
                 d_inf = k
@@ -403,7 +416,9 @@ def infer_kalman_task_subspace(
 
         cov_q = (q0.T @ q0) / float(max(1, n))
         ev_q, vc_q = torch.linalg.eigh(0.5 * (cov_q + cov_q.T))
-        floor_q = max(float(obs_var_floor), 0.015 * float(ev_q.max().item()))
+        z_max_var = float(z0c.square().mean(dim=0).amax().item()) if z0c.numel() > 0 else 1.0
+        eff_obs_floor = float(obs_var_floor) * min(1.0, max(z_max_var, 1.0e-4))
+        floor_q = max(eff_obs_floor, 0.015 * float(ev_q.max().item()))
         inv_sqrt_q = 1.0 / torch.sqrt(torch.clamp(ev_q, min=floor_q))
         if obs_quench_deadzone:
             # Continuous Lyapunov dead-zone psi(lam) = min(1, lam/floor_q) / sqrt(max(lam, floor_q)):
@@ -543,7 +558,7 @@ def infer_contact_transitive_subspace(
          via 3-pass `GL(d_rem)`-invariant IRLS Free-Space Innovation Precision `M_F`, Fisher-Wachter
          contact-to-free innovation ratio `F_CTC = M_F Cov_E(dq_clean) M_F`, full-sample Canonical
          Actuator-Impulse Unmixing (`CCA` against `[a_t, ds_t, r_act, s_t x a_t, (s_t otimes s_t) x a_t]`),
-         and free-space state persistence — rejecting `25x` slow wallpaper, `25x` Gaussian Noisy-TV, and
+         and free-space state persistence, rejecting `25x` slow wallpaper, `25x` Gaussian Noisy-TV, and
          `5%` non-Gaussian bursty Noisy-TV scene cuts identically for Newtonian recoil and zero-recoil arms.
     """
     orig_dt = z_t.dtype if z_t.dtype.is_floating_point else torch.float32
