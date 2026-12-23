@@ -82,16 +82,17 @@ sdk_version: {gradio_sdk_ver}
 app_file: app.py
 pinned: false
 license: mit
-short_description: Controllability-Gramian JEPA, Flow, Curiosity & LeRobot
+short_description: Causal JEPA Control, Occlusion Belief, H-JEPA & LeRobot
 ---
 
-# `jepa-gramreg v1.1.0` Interactive World-Model Explorer
+# `jepa-gramreg v1.3.0` Interactive World-Model Explorer
 
-Interactive companion Space for **[`jepa-gramreg` (`v1.1.0`)](https://github.com/TPFLegionaire/jepa-gramre)** (Zenodo DOI: [`10.5281/zenodo.25316851`](https://doi.org/10.5281/zenodo.25316851), **13 machine-checked Lean 4.36.0 theorems**, `0 sorry`, `0` custom axioms):
+Interactive companion Space for **[`jepa-gramreg` (`v1.3.0`)](https://github.com/TPFLegionaire/jepa-gramre)** and **[`lerobot-policy-jepa-gramreg` (`v0.3.0`)](https://github.com/TPFLegionaire/lerobot_policy_jepa_gramreg)** (Zenodo DOIs: [`10.5281/zenodo.25316851`](https://doi.org/10.5281/zenodo.25316851) and [`10.5281/zenodo.25464878`](https://doi.org/10.5281/zenodo.25464878), **15 machine-checked Lean 4.36.0 theorems**, `0 sorry`, `0` custom axioms):
 
-1. **Pretrained Meta `DINOv2-S/14` Spotlight, Auto-Rank Gramian, `v1.0` Kalman (`Theorem 12`) & `v1.1.0` Contact-Transitive Random-Play Inspector (`Theorem 13`)**
+1. **Pretrained Meta `DINOv2-S/14` Spotlight, Auto-Rank Gramian, `v1.0` Kalman (`Theorem 12`) & `v1.1` Contact-Transitive Random-Play Inspector (`Theorem 13`)**
 2. **Live Auto-Rank `GramianSubspaceFlowPredictor` (`Theorem 9`) & `GramianCuriosityExplorer` (`Theorems 10 & 11`, `subspace_dim=None`)**
-3. **Verified 5-Seed RTX 3090 Benchmark Results Browser (`v0.4` through `v1.1.0`, including 9-Way Random-Play `CTC-JEPA`, Hugging Face `LeRobot` `pusht_image`, 14-DoF Bimanual `ALOHA`, & Closed-Loop Manipulation)**
+3. **Live Multi-Camera Occlusion Belief Filter (`KalmanWorldBeliefFilter`, `Theorem 15`) & H-JEPA Voronoi Subgoal Planner (`HierarchicalGramianPlanner`, `Theorem 14`)**
+4. **Verified 5-Seed RTX 3090 Benchmark Results & Rollout GIF Browser (`v0.4` through `v1.3.0`, including Real Physical `SO-101` 6-DoF Hardware `lerobot/svla_so101_pickplace` & 3D `MuJoCo 4.2.0` Dual-Camera Occlusion)**
 """
         (stage / "README.md").write_text(space_readme, encoding="utf-8")
 
@@ -149,7 +150,7 @@ if __name__ == "__main__":
             repo_id=repo_id,
             repo_type="space",
             folder_path=str(stage),
-            commit_message="Deploy jepa-gramreg v1.1.0 with Contact-Transitive 9-way random-play benchmarks and rollout GIFs",
+            commit_message="Deploy jepa-gramreg v1.3.0 4-tab Space with multi-camera occlusion belief filter, H-JEPA planner, and real SO-101 hardware benchmarks",
         )
 
     runtime = api.get_space_runtime(repo_id=repo_id)
