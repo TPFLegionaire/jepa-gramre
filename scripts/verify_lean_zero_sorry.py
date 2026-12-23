@@ -31,6 +31,7 @@ AUDITED_DECLARATIONS: list[tuple[str, str, str]] = [
     ("Theorem 12 (Kalman Minimal-Realization Pre-Contact Duality)", "KalmanProof.lean", "theorem12_kalman_minimal_realization_proof"),
     ("Theorem 13 (Contact-Transitive Controllability & Holonomic Ego-Motion Immunity)", "ContactTransitiveProof.lean", "theorem13_contact_transitive_and_holonomic_proof"),
     ("Theorem 14 (Hierarchical Gramian Subgoal Reachability & Slow-Distractor Immunity)", "HierarchicalProof.lean", "theorem14_hierarchical_gramian_subgoal_proof"),
+    ("Theorem 15 (Multi-Camera Occlusion Belief Filtering & Object Permanence in U_world)", "OcclusionBeliefProof.lean", "theorem15_occlusion_world_belief_proof"),
 ]
 
 

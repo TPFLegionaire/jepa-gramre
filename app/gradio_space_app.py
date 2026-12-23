@@ -1,4 +1,4 @@
-"""Interactive Gradio / Hugging Face Space application for `jepa-gramreg` (v0.8.0+).
+"""Interactive 4-tab Gradio / Hugging Face Space application for `jepa-gramreg` (v1.3.0+).
 
 Allows researchers and practitioners to:
   1. Render live video-distracted 3D MuJoCo (`dm_control`, when installed locally) or 2D rigid-body
@@ -29,7 +29,9 @@ from jepa_gramreg import (
     DINOv2ControlAdapter,
     GramianCuriosityExplorer,
     GramianSubspaceFlowPredictor,
+    HierarchicalGramianPlanner,
     KalmanMinimalGramReg,
+    KalmanWorldBeliefFilter,
     SupplyCoupledBalancedGramReg,
     compute_gramian_spectrum_fast,
     estimate_linear_dynamics_ridge,
@@ -45,6 +47,21 @@ RESULTS_V05_PATH = RESULTS_DIR / "v05_dinov2_benchmark_results.json"
 DEFAULT_RES = 140  # 10x10 DINOv2-S/14 patch grid
 
 RESULT_VISUAL_MAP: dict[str, tuple[str, str, str]] = {
+    "v13_real_so101_hardware_results.json": (
+        "card17_v13_real_so101_hardware.png",
+        "card17_so101_real_hardware_spotlight_occlusion.gif",
+        "v1.3.0 Real Physical LeRobot SO-101 6-DoF Dual-Webcam Hardware (lerobot/svla_so101_pickplace)",
+    ),
+    "v13_mujoco_dualcam_occlusion_results.json": (
+        "card16_v13_mujoco_dualcam_occlusion.png",
+        "card16_mujoco_dualcam_occlusion_comparison.gif",
+        "v1.3.0 3D MuJoCo 4.2.0 6-DoF Dual-Camera Occlusion & Object Permanence (Theorem 15)",
+    ),
+    "v12_hjepa_detour_results.json": (
+        "card15_v12_hjepa_detour_benchmarks.png",
+        "card15_hjepa_barrier_detour_rollout.gif",
+        "v1.2.0 H-JEPA Voronoi Subgoal Detour Planning Under 25x Slow Drift (Theorem 14)",
+    ),
     "v11_contact_transitive_results.json": (
         "card14_v11_contact_transitive_9way.png",
         "card14_v11_random_play_pusht.gif",
@@ -414,6 +431,158 @@ def run_live_autorank_subspace_demo(
     return np.asarray(img, dtype=np.uint8), telemetry
 
 
+def run_live_hjepa_and_occlusion_belief_demo(
+    slow_drift_scale: float = 25.0,
+    blackout_spike: float = 4.0,
+) -> tuple[np.ndarray, dict[str, Any]]:
+    """Run live PyTorch `HierarchicalGramianPlanner` (Theorem 14) & `KalmanWorldBeliefFilter` (Theorem 15)."""
+    from PIL import Image, ImageDraw
+
+    torch.manual_seed(1415)
+    g = torch.Generator().manual_seed(1415)
+
+    # 1. Theorem 14: Build U-corridor transitions around horizontal wall y in [-0.08, 0.08], |x| <= 0.50
+    pts_left = torch.linspace(-0.55, 0.55, 16)
+    xs_grid, ys_grid = torch.meshgrid(pts_left, pts_left, indexing="xy")
+    xy_all = torch.stack([xs_grid.reshape(-1), ys_grid.reshape(-1)], dim=-1)
+    in_wall = (xy_all[:, 0].abs() <= 0.48) & (xy_all[:, 1].abs() <= 0.10)
+    xy_free = xy_all[~in_wall]  # [M, 2]
+    # Build local collision-free neighbor transitions in free space
+    dists = torch.cdist(xy_free, xy_free)
+    mid_x = 0.5 * (xy_free[:, None, 0] + xy_free[None, :, 0])
+    mid_y = 0.5 * (xy_free[:, None, 1] + xy_free[None, :, 1])
+    mid_wall = (mid_x.abs() <= 0.50) & (mid_y.abs() <= 0.11)
+    edges = (dists > 1.0e-4) & (dists <= 0.16) & (~mid_wall)
+    src_i, dst_i = torch.nonzero(edges, as_tuple=True)
+
+    n_tr = src_i.shape[0]
+    bg0 = float(slow_drift_scale) * torch.randn((n_tr, 4), generator=g)
+    bg1 = 0.998 * bg0 + 0.02 * torch.randn((n_tr, 4), generator=g)
+    z0 = torch.cat([xy_free[src_i], bg0], dim=-1)
+    z1 = torch.cat([xy_free[dst_i], bg1], dim=-1)
+    u_world = torch.eye(6)[:, :2]
+
+    planner = HierarchicalGramianPlanner(max_nodes=80, lookahead_steps=3, goal_mode="full_world")
+    graph_diag = planner.build_transition_graph(z0, z1, u_world=u_world)
+
+    cur_z = torch.tensor([[0.0, -0.34, 8.0, -6.0, 4.0, -3.0]])
+    goal_z = torch.tensor([[0.0, 0.42, -9.0, 7.0, -5.0, 2.0]])
+    waypoints_xy: list[tuple[float, float]] = [(0.0, -0.34)]
+    probe_z = cur_z.clone()
+    init_geo = 0.0
+    for step_wp in range(7):
+        sg, geo_cost = planner.select_subgoal(probe_z, goal_z)
+        if step_wp == 0:
+            init_geo = float(geo_cost[0].item())
+        wx, wy = float(sg[0, 0].item()), float(sg[0, 1].item())
+        waypoints_xy.append((wx, wy))
+        probe_z = torch.tensor([[wx, wy, 0.0, 0.0, 0.0, 0.0]])
+        if math.hypot(wx - 0.0, wy - 0.42) < 0.06:
+            break
+
+    # 2. Theorem 15: Multi-camera occlusion & dual-camera blackout belief trajectory
+    t_steps = 16
+    ts = torch.linspace(0.0, 1.0, t_steps)
+    true_traj = torch.stack([-0.55 + 1.10 * ts, 0.36 * torch.sin(ts * math.pi)], dim=-1)  # [16, 2]
+    acts_seq = (true_traj[1:] - true_traj[:-1]).unsqueeze(0)  # [1, 15, 2]
+    clutter_seq = 4.0 * torch.randn((1, t_steps, 4), generator=g)
+    clean_lat = torch.cat([true_traj.unsqueeze(0), clutter_seq], dim=-1)  # [1, 16, 6]
+    cam_lat = torch.stack([clean_lat, clean_lat], dim=2).clone()  # [1, 16, 2, 6]
+    cam_gates = torch.ones((1, t_steps, 2), dtype=torch.float32)
+
+    # Steps 5..8: Camera 0 blackout/glare spike; Steps 10..11: TOTAL dual-camera pillar blackout
+    cam_lat[:, 5:9, 0, :2] = -float(blackout_spike)
+    cam_gates[:, 5:9, 0] = 0.0
+    cam_lat[:, 10:12, :, :2] = -float(blackout_spike)
+    cam_gates[:, 10:12, :] = 0.0
+
+    # Naive unweighted 2-camera average vs KalmanWorldBeliefFilter
+    naive_xy = 0.5 * (cam_lat[0, :, 0, :2] + cam_lat[0, :, 1, :2])
+    b_filt = KalmanWorldBeliefFilter(
+        latent_dim=6,
+        num_cameras=2,
+        init_prior_precision=2.0,
+        init_camera_precision=4.0,
+        velocity_ema_beta=0.25,
+        learnable_precisions=False,
+    )
+
+    def _lin_pred(z_in: torch.Tensor, a_in: torch.Tensor) -> torch.Tensor:
+        out = z_in.clone()
+        out[:, :2] = z_in[:, :2] + a_in
+        return out
+
+    belief_seq, vel_seq, b_diag = b_filt.filter_sequence(
+        cam_lat, cam_gates, acts_seq, _lin_pred, world_basis=u_world
+    )
+    belief_xy = belief_seq[0, :, :2]
+    naive_mse = float((naive_xy - true_traj).square().mean().item())
+    belief_mse = float((belief_xy - true_traj).square().mean().item())
+
+    # Render crisp 2-panel PIL graphic
+    w_im, h_im = 620, 300
+    img = Image.new("RGB", (w_im, h_im), (15, 23, 42))
+    dr = ImageDraw.Draw(img)
+    dr.rectangle((14, 38, 300, 286), outline=(71, 85, 105), width=1)
+    dr.rectangle((320, 38, 606, 286), outline=(71, 85, 105), width=1)
+    dr.text((22, 46), "Theorem 14: H-GramReg Voronoi Detour", fill=(226, 232, 240))
+    dr.text((328, 46), "Theorem 15: Occlusion Belief Permanence", fill=(226, 232, 240))
+
+    def _map_l(xv: float, yv: float) -> tuple[int, int]:
+        return int(157 + xv * 185), int(168 - yv * 175)
+
+    w_x0, w_y0 = _map_l(-0.48, 0.09)
+    w_x1, w_y1 = _map_l(0.48, -0.09)
+    dr.rectangle((w_x0, w_y0, w_x1, w_y1), fill=(100, 116, 139), outline=(203, 213, 225))
+    sx, sy = _map_l(0.0, -0.34)
+    gx, gy = _map_l(0.0, 0.42)
+    # Red greedy straight-line trap into wall
+    _, wy_trap = _map_l(0.0, -0.11)
+    dr.line((sx, sy, sx, wy_trap), fill=(239, 68, 68), width=3)
+    # Green Voronoi geodesic subgoal chain around barrier
+    pts_px = [_map_l(px, py) for px, py in waypoints_xy]
+    for i_p in range(len(pts_px) - 1):
+        dr.line((*pts_px[i_p], *pts_px[i_p + 1]), fill=(34, 197, 94), width=3)
+    for px_i, py_i in pts_px:
+        dr.ellipse((px_i - 4, py_i - 4, px_i + 4, py_i + 4), fill=(56, 189, 248))
+    dr.ellipse((gx - 6, gy - 6, gx + 6, gy + 6), outline=(34, 197, 94), width=2)
+
+    def _map_r(xv: float, yv: float) -> tuple[int, int]:
+        return int(463 + xv * 185), int(185 - yv * 165)
+
+    # Shade blackout intervals along trajectory
+    true_px = [_map_r(float(true_traj[t, 0].item()), float(true_traj[t, 1].item())) for t in range(t_steps)]
+    naive_px = [
+        _map_r(
+            float(np.clip(float(naive_xy[t, 0].item()), -0.68, 0.68)),
+            float(np.clip(float(naive_xy[t, 1].item()), -0.55, 0.55)),
+        )
+        for t in range(t_steps)
+    ]
+    bel_px = [_map_r(float(belief_xy[t, 0].item()), float(belief_xy[t, 1].item())) for t in range(t_steps)]
+    for t in range(t_steps - 1):
+        dr.line((*true_px[t], *true_px[t + 1]), fill=(148, 163, 184), width=2)
+        dr.line((*naive_px[t], *naive_px[t + 1]), fill=(239, 68, 68), width=2)
+        dr.line((*bel_px[t], *bel_px[t + 1]), fill=(34, 197, 94), width=3)
+
+    metrics = {
+        "theorem14_hjepa_voronoi_detour": {
+            "slow_background_drift_scale": round(float(slow_drift_scale), 2),
+            "voronoi_nodes_built": int(graph_diag.num_graph_nodes),
+            "initial_geodesic_distance": round(init_geo, 4),
+            "detour_waypoints_xy": [[round(x, 3), round(y, 3)] for x, y in waypoints_xy],
+        },
+        "theorem15_occlusion_belief_filter": {
+            "unweighted_concat_occlusion_mse": round(naive_mse, 5),
+            "kalman_world_belief_occlusion_mse": round(belief_mse, 6),
+            "active_camera_fraction": round(float(b_diag.active_camera_fraction), 3),
+            "total_dual_blackout_fraction": round(float(b_diag.total_blackout_fraction), 3),
+            "clutter_free_velocity_norm": round(float(vel_seq.norm(dim=-1).mean().item()), 4),
+        },
+    }
+    return np.asarray(img, dtype=np.uint8), metrics
+
+
 def load_cached_v05_results() -> dict[str, Any]:
     """Load `results/v05_dinov2_benchmark_results.json` if present."""
     if RESULTS_V05_PATH.exists():
@@ -516,35 +685,39 @@ def build_gradio_blocks() -> Any:
         if RESULTS_DIR.exists()
         else ["v05_dinov2_benchmark_results.json"]
     )
-    default_res_file = (
-        "v11_contact_transitive_results.json"
-        if "v11_contact_transitive_results.json" in result_files
-        else (
-            "v10_kalman_benchmark_results.json"
-            if "v10_kalman_benchmark_results.json" in result_files
-            else (
-                "v09_lerobot_benchmark_results.json"
-                if "v09_lerobot_benchmark_results.json" in result_files
-                else ("v07_gramian_curiosity_results.json" if "v07_gramian_curiosity_results.json" in result_files else result_files[0])
+    default_res_file = next(
+        (
+            cand
+            for cand in (
+                "v13_real_so101_hardware_results.json",
+                "v13_mujoco_dualcam_occlusion_results.json",
+                "v12_hjepa_detour_results.json",
+                "v11_contact_transitive_results.json",
+                "v10_kalman_benchmark_results.json",
+                "v09_lerobot_benchmark_results.json",
+                "v07_gramian_curiosity_results.json",
             )
-        )
+            if cand in result_files
+        ),
+        result_files[0],
     )
 
     _, init_gif_html, init_res_json = resolve_benchmark_visual_bundle(default_res_file)
 
     with gr.Blocks(
-        title="jepa-gramreg v1.1.0: Contact-Transitive & Kalman Minimal-Realization JEPA World Model Explorer",
+        title="jepa-gramreg v1.3.0: Contact-Transitive, H-JEPA Detour & Occlusion-Persistent JEPA World Models",
     ) as demo:
         gr.HTML(
             '<div style="padding-right:340px;line-height:1.5;">'
-            '<h2 style="margin:0 0 6px 0;"><code>jepa-gramreg v1.1.0</code>: Contact-Transitive &amp; Kalman Minimal-Realization JEPA World Models</h2>'
+            '<h2 style="margin:0 0 6px 0;"><code>jepa-gramreg v1.3.0</code> &amp; <code>lerobot-policy-jepa-gramreg v0.3.0</code></h2>'
             "<p style=\"margin:0 0 8px 0;\">Contact-Transitive &amp; Controllability-Observability Gramian regularization, "
-            "Holonomic Ego-Shadow Immunity, Auto-Rank Subspace Flow, Noisy-TV Curiosity, and Hugging Face <code>LeRobot</code> camera control "
-            "(<code>eb_jepa</code>, <code>lejepa</code>, <code>le-wm</code>, <code>stable-worldmodel</code>), backed by "
-            "<strong>13 machine-checked Lean 4.36.0 theorems</strong> (<code>0 sorry</code>, <code>0</code> custom axioms). "
-            '<a href="https://github.com/TPFLegionaire/jepa-gramre/releases/tag/v1.1.0" target="_blank">GitHub Release &amp; Paper 2 PDF</a> · '
-            '<a href="https://colab.research.google.com/github/TPFLegionaire/jepa-gramre/blob/main/notebooks/jepa_gramreg_quickstart.ipynb" target="_blank">1-Click Google Colab</a> · '
-            '<a href="https://doi.org/10.5281/zenodo.25316851" target="_blank">Zenodo Paper</a></p>'
+            "Multi-Camera Occlusion Belief Filtering, H-JEPA Voronoi Subgoal Detours, Auto-Rank Subspace Flow, and real physical "
+            "Hugging Face <code>LeRobot</code> <code>SO-101</code> hardware control, backed by "
+            "<strong>15 machine-checked Lean 4.36.0 theorems</strong> (<code>0 sorry</code>, <code>0</code> custom axioms). "
+            '<a href="https://github.com/TPFLegionaire/jepa-gramre" target="_blank">Core GitHub</a> · '
+            '<a href="https://github.com/TPFLegionaire/lerobot_policy_jepa_gramreg" target="_blank">LeRobot Plugin</a> · '
+            '<a href="https://huggingface.co/ManuelBoissiere/lerobot-jepa-gramreg-v02" target="_blank">HF Pretrained Model</a> · '
+            '<a href="https://doi.org/10.5281/zenodo.25464878" target="_blank">Zenodo Paper 2</a></p>'
             "</div>"
         )
 
@@ -634,7 +807,35 @@ def build_gradio_blocks() -> Any:
                 outputs=[sim_img, sim_json],
             )
 
-        with gr.Tab("3. 5-Seed RTX 3090 Visual Gallery & Benchmark Results"):
+        with gr.Tab("3. Live H-JEPA Detour & Occlusion Belief (Theorems 14 & 15)"):
+            gr.Markdown(
+                "Runs live PyTorch `HierarchicalGramianPlanner` (Theorem 14 Voronoi barrier detour immune to `25x` "
+                "`0.998` slow background drift) and `KalmanWorldBeliefFilter` (Theorem 15 single-camera blackout "
+                "immunity and dual-camera object permanence coasting on causal `U_world` dynamics)."
+            )
+            with gr.Row():
+                drift_slider = gr.Slider(5.0, 40.0, value=25.0, step=1.0, label="Slow Background Drift Scale (ker W_H)")
+                spike_slider = gr.Slider(1.0, 8.0, value=4.0, step=0.5, label="Occluded Camera Corruption Spike")
+            hj_btn = gr.Button("Run Live H-JEPA Voronoi Detour & Occlusion Belief Filter (~0.2s)", variant="primary")
+            hj_img = gr.Image(
+                label="Left: H-GramReg Barrier Detour vs Red Greedy Trap | Right: Belief Permanence (Green) vs Red Concat Collapse",
+                interactive=False,
+            )
+            hj_json = gr.JSON(
+                label="Live Theorems 14 & 15 Telemetry (Voronoi Waypoints & Occlusion MSE Contraction)",
+            )
+            hj_btn.click(
+                fn=run_live_hjepa_and_occlusion_belief_demo,
+                inputs=[drift_slider, spike_slider],
+                outputs=[hj_img, hj_json],
+            )
+            demo.load(
+                fn=run_live_hjepa_and_occlusion_belief_demo,
+                inputs=[drift_slider, spike_slider],
+                outputs=[hj_img, hj_json],
+            )
+
+        with gr.Tab("4. 5-Seed RTX 3090 Visual Gallery & Real SO-101 Hardware Results"):
             res_dropdown = gr.Dropdown(
                 choices=result_files,
                 value=default_res_file,

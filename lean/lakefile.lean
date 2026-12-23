@@ -63,3 +63,9 @@ lean_lib «HierarchicalStatement» where
 
 @[default_target]
 lean_lib «HierarchicalProof» where
+
+@[default_target]
+lean_lib «OcclusionBeliefStatement» where
+
+@[default_target]
+lean_lib «OcclusionBeliefProof» where

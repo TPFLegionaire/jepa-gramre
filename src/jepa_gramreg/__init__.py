@@ -8,6 +8,12 @@ from jepa_gramreg.atlas import (
     farthest_point_chart_indices,
     fit_affine_dynamics_ridge,
 )
+from jepa_gramreg.belief import (
+    BeliefFilterDiagnostics,
+    KalmanWorldBeliefFilter,
+    compute_camera_image_gate,
+    compute_spatial_softmax_precision,
+)
 from jepa_gramreg.curiosity import (
     GramianCuriosityDiagnostics,
     GramianCuriosityExplorer,
@@ -89,7 +95,7 @@ from jepa_gramreg.subspace_flow import (
     infer_kalman_task_subspace,
 )
 
-__version__ = "1.2.0"
+__version__ = "1.3.0"
 
 __all__ = [
     "__version__",
@@ -98,6 +104,7 @@ __all__ = [
     "AtlasDiagnostics",
     "AtlasGramReg",
     "BalancedGramReg",
+    "BeliefFilterDiagnostics",
     "BlockSumRoundTripDriftTrigger",
     "ContactTransitiveDiagnostics",
     "ContactTransitiveGramReg",
@@ -119,6 +126,7 @@ __all__ = [
     "KalmanGramRegDiagnostics",
     "KalmanMinimalGramReg",
     "KalmanSubspaceDiagnostics",
+    "KalmanWorldBeliefFilter",
     "LeJEPAGramRegLoss",
     "LeRobotActionNormalizer",
     "LeRobotGramRegWorldModel",
@@ -139,8 +147,10 @@ __all__ = [
     "align_subspace_procrustes",
     "balanced_gramreg_loss",
     "bn_free_logdet_capacity",
+    "compute_camera_image_gate",
     "compute_controllability_gramian",
     "compute_gramian_spectrum_fast",
+    "compute_spatial_softmax_precision",
     "conditional_action_variance_diagnostic",
     "contact_transitive_gramreg_loss",
     "controllable_supply_coupling_loss",
