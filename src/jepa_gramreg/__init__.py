@@ -37,6 +37,7 @@ from jepa_gramreg.gramreg import (
     kalman_minimal_gramreg_loss,
 )
 from jepa_gramreg.hierarchical import (
+    EdgeSurgeryDiagnostics,
     HierarchicalGramianPlanner,
     HierarchicalSubgoalDiagnostics,
     filter_macro_slow_modes_in_world,
@@ -94,6 +95,8 @@ from jepa_gramreg.numerics import (
 )
 from jepa_gramreg.subspace_flow import (
     ContactTransitiveDiagnostics,
+    DualResidualActionGrounder,
+    DualResidualDiagnostics,
     GramianSubspaceFlowPredictor,
     KalmanSubspaceDiagnostics,
     ProcrustesSubspaceAnchor,
@@ -103,9 +106,10 @@ from jepa_gramreg.subspace_flow import (
     infer_contact_transitive_subspace,
     infer_controllable_subspace,
     infer_kalman_task_subspace,
+    prag_residual_action_loss,
 )
 
-__version__ = "1.5.0"
+__version__ = "1.6.0"
 
 __all__ = [
     "__version__",
@@ -124,7 +128,10 @@ __all__ = [
     "DirectedLatentMetric",
     "DriftDecision",
     "DriftTrigger",
+    "DualResidualActionGrounder",
+    "DualResidualDiagnostics",
     "EBJEPAGramRegLoss",
+    "EdgeSurgeryDiagnostics",
     "EuclideanLatentMetric",
     "GatedResidualPredictor",
     "GramRegDiagnostics",
@@ -185,6 +192,7 @@ __all__ = [
     "kalman_minimal_gramreg_loss",
     "ledoit_wolf_covariance",
     "multitask_sim2wild_gramreg_loss",
+    "prag_residual_action_loss",
     "require_upstream_license_opt_in",
     "resolve_lerobot_image_key",
     "safe_symmetric_eigh",

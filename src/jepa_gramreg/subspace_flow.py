@@ -82,6 +82,17 @@ class SubspaceFlowDiagnostics:
     mean_delta_rms: float
 
 
+@dataclass(frozen=True)
+class DualResidualDiagnostics:
+    """Structured telemetry for `ORAG + PRAG` dual-residual action grounding (`v1.6.0`, Theorem 18 Part 2)."""
+
+    loss_total: float
+    loss_orag: float
+    loss_prag: float
+    prag_weight: float
+    subspace_projected: bool
+
+
 def align_subspace_procrustes(u_cand: Tensor, u_ref: Tensor) -> tuple[Tensor, float]:
     """Align orthonormal candidate basis `u_cand` `[D, d]` to reference basis `u_ref` `[D, d]` over `O(d)`.
 
@@ -1322,10 +1333,12 @@ class GramianSubspaceFlowPredictor(nn.Module):
         horizon: int = 5,
         ema_momentum: float = 0.20,
         ridge: float = 1.0e-3,
+        live_target_gradients: bool = False,
     ) -> None:
         super().__init__()
         self.latent_dim = int(latent_dim)
         self.action_dim = int(action_dim)
+        self.live_target_gradients = bool(live_target_gradients)
         cap_default = (
             None
             if subspace_dim is not None
@@ -1345,7 +1358,9 @@ class GramianSubspaceFlowPredictor(nn.Module):
         )
         self._cap_dim = self.anchor.max_subspace_dim
         self.time_embed = _FourierTimeEmbed(half_dim=8)  # 16D
-        in_features = self._cap_dim + 16 + self._cap_dim + self.action_dim
+        # +1 conditioning flag channel (+1.0 for action-conditioned, -1.0 for action-free unlabelled video)
+        # prevents semantic aliasing with real hold-still actions `a = 0` while introducing 0 unused DDP parameters.
+        in_features = self._cap_dim + 16 + self._cap_dim + self.action_dim + 1
         self.x1_net = nn.Sequential(
             nn.Linear(in_features, hidden_dim),
             nn.SiLU(),
@@ -1364,22 +1379,70 @@ class GramianSubspaceFlowPredictor(nn.Module):
         rem = self._cap_dim - x.shape[-1]
         return x if rem == 0 else F.pad(x, (0, rem))
 
-    def _predict_x1(self, x_tau: Tensor, tau: Tensor, s_t: Tensor, a_t: Tensor) -> Tensor:
+    def _validate_state_action_inputs(
+        self,
+        z_t: Tensor,
+        a_t: Tensor | None = None,
+        z_next: Tensor | None = None,
+    ) -> None:
+        if z_t.ndim != 2 or int(z_t.shape[0]) < 1 or int(z_t.shape[1]) != self.latent_dim:
+            raise ValueError(
+                f"z_t must have 2D shape [B >= 1, {self.latent_dim}], got {tuple(z_t.shape)}."
+            )
+        if z_next is not None:
+            if z_next.shape != z_t.shape or z_next.device != z_t.device:
+                raise ValueError(
+                    f"z_next must match z_t shape {tuple(z_t.shape)} and device {z_t.device}, "
+                    f"got {tuple(z_next.shape)} on {z_next.device}."
+                )
+        if a_t is not None:
+            if (
+                a_t.ndim != 2
+                or int(a_t.shape[0]) != int(z_t.shape[0])
+                or int(a_t.shape[1]) != self.action_dim
+                or a_t.device != z_t.device
+            ):
+                raise ValueError(
+                    f"a_t must have shape [{int(z_t.shape[0])}, {self.action_dim}] on {z_t.device}, "
+                    f"got {tuple(a_t.shape)} on {a_t.device}."
+                )
+
+    def _predict_x1(
+        self,
+        x_tau: Tensor,
+        tau: Tensor,
+        s_t: Tensor,
+        a_t: Tensor,
+        *,
+        action_conditioned: bool = True,
+    ) -> Tensor:
         d_cur = self.subspace_dim
+        param_dt = self.x1_net[0].weight.dtype
         t_emb = self.time_embed(tau)
+        cond_val = 1.0 if action_conditioned else -1.0
+        cond_col = torch.full((int(x_tau.shape[0]), 1), cond_val, device=x_tau.device, dtype=torch.float32)
         inp = torch.cat(
             [
                 self._pad_to_cap(x_tau.to(dtype=torch.float32)),
                 t_emb,
                 self._pad_to_cap(s_t.to(dtype=torch.float32)),
-                a_t.to(dtype=torch.float32),
+                a_t.to(dtype=torch.float32) if action_conditioned else torch.zeros_like(a_t, dtype=torch.float32),
+                cond_col,
             ],
             dim=-1,
         )
-        return self.x1_net(inp)[:, :d_cur]
+        return self.x1_net(inp.to(dtype=param_dt)).to(dtype=torch.float32)[:, :d_cur]
 
-    def _velocity(self, x_tau: Tensor, tau: Tensor, s_t: Tensor, a_t: Tensor) -> Tensor:
-        x1_hat = self._predict_x1(x_tau, tau, s_t, a_t)
+    def _velocity(
+        self,
+        x_tau: Tensor,
+        tau: Tensor,
+        s_t: Tensor,
+        a_t: Tensor,
+        *,
+        action_conditioned: bool = True,
+    ) -> Tensor:
+        x1_hat = self._predict_x1(x_tau, tau, s_t, a_t, action_conditioned=action_conditioned)
         denom = torch.clamp(1.0 - tau.to(dtype=torch.float32), min=0.04)
         return (x1_hat - x_tau.to(dtype=torch.float32)) / denom
 
@@ -1390,13 +1453,25 @@ class GramianSubspaceFlowPredictor(nn.Module):
         z_next: Tensor,
         *,
         update_subspace: bool = True,
+        update_rms: bool = True,
+        action_conditioned: bool = True,
+        live_target_gradients: bool | None = None,
         generator: torch.Generator | None = None,
         return_diagnostics: bool = False,
     ) -> Tensor | tuple[Tensor, SubspaceFlowDiagnostics]:
-        """Compute conditional Rectified Flow Matching MSE inside `U_ctrl`."""
-        if update_subspace:
+        """Compute conditional Clean-Latent Flow Matching MSE inside `U_ctrl` with late-bridge weighting.
+
+        By Theorem 18 Part 1a, `(1 - tau)^2 * ||v_hat - (s1 - eps)||^2 == ||x1_pred - s1||^2` cancels bridge
+        noise `eps` algebraically; we weight the clean endpoint squared error by `w(tau) = 0.25 + 2.0 * tau^2`
+        to prioritize low-ambiguity late-bridge refinement. When `live_target_gradients=True` (`v1.6.0`),
+        `(x1_pred - delta_norm_live)^2` propagates live gradients into `z_next` and `z_t` while stopping
+        gradients inside `x_tau = (1 - tau) * eps + tau * sg(delta_norm)`.
+        """
+        self._validate_state_action_inputs(z_t, a_t=a_t, z_next=z_next)
+        if update_subspace and action_conditioned:
             self.anchor.update_from_transitions(z_t.detach(), a_t.detach(), z_next.detach())
 
+        use_live = self.live_target_gradients if live_target_gradients is None else bool(live_target_gradients)
         d_cur = self.subspace_dim
         with torch.amp.autocast(device_type=z_t.device.type, enabled=False):
             z0 = z_t.to(dtype=torch.float32)
@@ -1404,28 +1479,35 @@ class GramianSubspaceFlowPredictor(nn.Module):
             u0 = a_t.to(dtype=torch.float32)
 
             s_t = self.anchor.project(z0)
-            delta_s = self.anchor.project(z1 - z0).detach()
+            delta_raw = self.anchor.project(z1 - z0)
+            delta_sg = delta_raw.detach()
 
-            with torch.no_grad():
-                batch_rms = torch.sqrt(torch.mean(delta_s ** 2, dim=0, keepdim=True) + 1.0e-6)
-                batch_rms = torch.clamp(batch_rms, min=1.0e-3)
-                if not bool(self.rms_initialized.item()):
-                    self.delta_rms[:, :d_cur].copy_(batch_rms)
-                    self.rms_initialized.fill_(True)
-                else:
-                    self.delta_rms[:, :d_cur].lerp_(batch_rms, 0.10)
+            if update_rms:
+                with torch.no_grad():
+                    batch_rms = torch.sqrt(torch.mean(delta_sg ** 2, dim=0, keepdim=True) + 1.0e-6)
+                    batch_rms = torch.clamp(batch_rms, min=1.0e-3)
+                    if torch.distributed.is_available() and torch.distributed.is_initialized():
+                        torch.distributed.all_reduce(batch_rms, op=torch.distributed.ReduceOp.AVG)
+                    batch_rms_buf = batch_rms.to(dtype=self.delta_rms.dtype)
+                    if not bool(self.rms_initialized.item()):
+                        self.delta_rms[:, :d_cur].copy_(batch_rms_buf)
+                        self.rms_initialized.fill_(True)
+                    else:
+                        self.delta_rms[:, :d_cur].lerp_(batch_rms_buf, 0.10)
 
-            scale = self.delta_rms[:, :d_cur].to(device=z0.device, dtype=torch.float32)
-            delta_norm = delta_s / scale
+            scale = self.delta_rms[:, :d_cur].detach().clone().to(device=z0.device, dtype=torch.float32)
+            delta_norm_sg = delta_sg / scale
+            delta_target = (delta_raw / scale) if use_live else delta_norm_sg
 
             bsz = z0.shape[0]
             tau = torch.rand((bsz, 1), generator=generator, device=z0.device, dtype=torch.float32)
             eps = torch.randn((bsz, d_cur), generator=generator, device=z0.device, dtype=torch.float32)
 
-            x_tau = (1.0 - tau) * eps + tau * delta_norm
-            x1_pred = self._predict_x1(x_tau, tau, s_t, u0)
+            # Critical stop-gradient on delta_norm_sg inside noised bridge input x_tau (Theorem 18 Part 1)
+            x_tau = (1.0 - tau) * eps + tau * delta_norm_sg
+            x1_pred = self._predict_x1(x_tau, tau, s_t, u0, action_conditioned=action_conditioned)
             weights = 0.25 + 2.0 * (tau ** 2)
-            loss = torch.mean(weights * ((x1_pred - delta_norm) ** 2))
+            loss = torch.mean(weights * ((x1_pred - delta_target) ** 2))
 
         if return_diagnostics:
             diag = SubspaceFlowDiagnostics(
@@ -1438,6 +1520,58 @@ class GramianSubspaceFlowPredictor(nn.Module):
             return loss, diag
         return loss
 
+    def unlabeled_flow_matching_loss(
+        self,
+        z_t: Tensor,
+        z_next: Tensor,
+        *,
+        update_rms: bool = False,
+        live_target_gradients: bool | None = None,
+        generator: torch.Generator | None = None,
+        return_diagnostics: bool = False,
+    ) -> Tensor | tuple[Tensor, SubspaceFlowDiagnostics]:
+        """Action-free unlabelled video co-training flow matching loss modeling marginal `p(Delta s | s_t)`.
+
+        Conditions `x1_net` on the dedicated unlabelled token (`cond = -1.0`, `action_conditioned=False`)
+        with `update_subspace=False` and `update_rms=False` by default, preventing semantic aliasing with
+        real `a = 0` hold-still commands and preserving action-conditioned `delta_rms` scaling while
+        introducing zero unused DDP parameters.
+        """
+        self._validate_state_action_inputs(z_t, z_next=z_next)
+        a_zero = torch.zeros((z_t.shape[0], self.action_dim), device=z_t.device, dtype=z_t.dtype)
+        return self.flow_matching_loss(
+            z_t,
+            a_zero,
+            z_next,
+            update_subspace=False,
+            update_rms=update_rms,
+            action_conditioned=False,
+            live_target_gradients=live_target_gradients,
+            generator=generator,
+            return_diagnostics=return_diagnostics,
+        )
+
+    @torch.no_grad()
+    def sample_unlabeled_next(
+        self,
+        z_t: Tensor,
+        *,
+        num_steps: int = 12,
+        noise: Tensor | None = None,
+        generator: torch.Generator | None = None,
+    ) -> Tensor:
+        """Sample action-free marginal next state `z_{t+1}` from `p(Delta s | s_t)` (`cond = -1.0`)."""
+        self._validate_state_action_inputs(z_t)
+        a_zero = torch.zeros((z_t.shape[0], self.action_dim), device=z_t.device, dtype=z_t.dtype)
+        return self.sample_next(
+            z_t,
+            a_zero,
+            num_steps=num_steps,
+            noise=noise,
+            generator=generator,
+            action_conditioned=False,
+        )
+
     @torch.no_grad()
     def sample_next(
         self,
@@ -1447,10 +1581,12 @@ class GramianSubspaceFlowPredictor(nn.Module):
         num_steps: int = 12,
         noise: Tensor | None = None,
         generator: torch.Generator | None = None,
+        action_conditioned: bool = True,
     ) -> Tensor:
         """Integrate flow ODE (`Heun / RK2` midpoint solver) in `U_ctrl` and lift back to ambient `R^D`."""
         if num_steps < 1:
             raise ValueError("num_steps must be >= 1.")
+        self._validate_state_action_inputs(z_t, a_t=a_t)
         d_cur = self.subspace_dim
         orig_dt = z_t.dtype if z_t.dtype.is_floating_point else torch.float32
         with torch.amp.autocast(device_type=z_t.device.type, enabled=False):
@@ -1468,12 +1604,12 @@ class GramianSubspaceFlowPredictor(nn.Module):
             for k in range(num_steps):
                 t0 = torch.full((bsz, 1), k * dt, device=z0.device, dtype=torch.float32)
                 t1 = torch.full((bsz, 1), (k + 1) * dt, device=z0.device, dtype=torch.float32)
-                v0 = self._velocity(x, t0, s_t, u0)
+                v0 = self._velocity(x, t0, s_t, u0, action_conditioned=action_conditioned)
                 x_euler = x + dt * v0
-                v1 = self._velocity(x_euler, t1, s_t, u0)
+                v1 = self._velocity(x_euler, t1, s_t, u0, action_conditioned=action_conditioned)
                 x = x + 0.5 * dt * (v0 + v1)
 
-            scale = self.delta_rms[:, :d_cur].to(device=z0.device, dtype=torch.float32)
+            scale = self.delta_rms[:, :d_cur].detach().clone().to(device=z0.device, dtype=torch.float32)
             delta_s_hat = x * scale
             z_next_hat = z0 + self.anchor.lift(delta_s_hat)
         return z_next_hat.to(dtype=orig_dt)
@@ -1510,3 +1646,186 @@ class GramianSubspaceFlowPredictor(nn.Module):
         """Zero-noise deterministic mean trajectory (`eps = 0`) for drop-in predictor compatibility."""
         zero_noise = torch.zeros((z_t.shape[0], self.subspace_dim), device=z_t.device, dtype=torch.float32)
         return self.sample_next(z_t, a_t, num_steps=6, noise=zero_noise)
+
+
+def prag_residual_action_loss(
+    idm_head: nn.Module,
+    z_t: Tensor,
+    z_next_obs: Tensor,
+    z_next_pred: Tensor,
+    a_t: Tensor,
+    *,
+    u_world: Tensor | None = None,
+    prag_weight: float = 0.50,
+    include_context_state: bool = True,
+    smooth_l1_beta: float = 0.05,
+    return_diagnostics: bool = False,
+) -> Tensor | tuple[Tensor, DualResidualDiagnostics]:
+    """Zero-privilege Dual-Residual Action Grounding (`ORAG + PRAG`, `v1.6.0`, Theorem 18 Part 2).
+
+    Supervises a shared inverse-dynamics module `idm_head` jointly on:
+      - `ORAG` (Observed-Residual Action Grounding): `[s_t, s_{t+1} - s_t] -> a_t`, grounding the encoder's
+        observed state transitions in action space without `SAM 3` or RGB-D labels;
+      - `PRAG` (Predicted-Residual Action Grounding): `[sg(s_t), s_{t+1,pred} - sg(s_t)] -> a_t`, forcing
+        the forward predictor's predicted residuals to remain action-identifiable and eliminating blurred
+        action-insensitive predictions.
+    """
+    if not math.isfinite(float(prag_weight)) or not (0.0 <= float(prag_weight) <= 1.0):
+        raise ValueError(f"prag_weight must lie in [0.0, 1.0], got {prag_weight!r}.")
+    if z_t.ndim != 2 or int(z_t.shape[0]) < 1:
+        raise ValueError(f"z_t must have 2D shape [B >= 1, D], got {tuple(z_t.shape)}.")
+    if (
+        z_next_obs.shape != z_t.shape
+        or z_next_pred.shape != z_t.shape
+        or z_next_obs.device != z_t.device
+        or z_next_pred.device != z_t.device
+    ):
+        raise ValueError(
+            f"z_t, z_next_obs, z_next_pred must have matching 2D shape and device, got "
+            f"{tuple(z_t.shape)}@{z_t.device}, {tuple(z_next_obs.shape)}@{z_next_obs.device}, "
+            f"{tuple(z_next_pred.shape)}@{z_next_pred.device}."
+        )
+    if a_t.ndim != 2 or int(a_t.shape[0]) != int(z_t.shape[0]) or a_t.device != z_t.device:
+        raise ValueError(
+            f"a_t must have 2D shape [{int(z_t.shape[0])}, action_dim] on {z_t.device}, "
+            f"got {tuple(a_t.shape)}@{a_t.device}."
+        )
+    idm_param = next(idm_head.parameters(), None)
+    idm_dt = idm_param.dtype if idm_param is not None else torch.float32
+    with torch.amp.autocast(device_type=z_t.device.type, enabled=False):
+        z0 = z_t.to(device=z_t.device, dtype=torch.float32)
+        z1_obs = z_next_obs.to(device=z_t.device, dtype=torch.float32)
+        z1_pred = z_next_pred.to(device=z_t.device, dtype=torch.float32)
+        act = a_t.to(device=z_t.device, dtype=torch.float32)
+
+        sub_proj = u_world is not None
+        if u_world is not None:
+            if u_world.ndim != 2 or int(u_world.shape[0]) != int(z0.shape[1]):
+                raise ValueError(
+                    f"u_world must have shape [{int(z0.shape[1])}, d_world], got {tuple(u_world.shape)}."
+                )
+            uw = u_world.to(device=z0.device, dtype=torch.float32)
+            s0 = z0 @ uw
+            ds_obs = (z1_obs - z0) @ uw
+            ds_pred = (z1_pred - z0.detach()) @ uw
+        else:
+            s0 = z0
+            ds_obs = z1_obs - z0
+            ds_pred = z1_pred - z0.detach()
+
+        inp_obs = torch.cat([s0, ds_obs], dim=-1) if include_context_state else ds_obs
+        inp_pred = torch.cat([s0.detach(), ds_pred], dim=-1) if include_context_state else ds_pred
+
+        a_hat_obs = idm_head(inp_obs.to(dtype=idm_dt)).to(dtype=torch.float32)
+        a_hat_pred = idm_head(inp_pred.to(dtype=idm_dt)).to(dtype=torch.float32)
+        l_orag = F.smooth_l1_loss(a_hat_obs, act, beta=float(smooth_l1_beta))
+        l_prag = F.smooth_l1_loss(a_hat_pred, act, beta=float(smooth_l1_beta))
+        w_p = float(prag_weight)
+        loss = (1.0 - w_p) * l_orag + w_p * l_prag
+
+    if return_diagnostics:
+        diag = DualResidualDiagnostics(
+            loss_total=float(loss.detach().item()),
+            loss_orag=float(l_orag.detach().item()),
+            loss_prag=float(l_prag.detach().item()),
+            prag_weight=w_p,
+            subspace_projected=sub_proj,
+        )
+        return loss, diag
+    return loss
+
+
+class DualResidualActionGrounder(nn.Module):
+    """Turnkey `ORAG + PRAG` Dual-Residual Action Grounding module (`v1.6.0`, Theorem 18 Part 2).
+
+    Accepts either ambient latent dimension `input_dim = latent_dim` (when `u_world=None`) or fixed
+    world-subspace width `input_dim = world_dim` (when `u_world [D, world_dim]` is passed).
+    """
+
+    def __init__(
+        self,
+        input_dim: int,
+        action_dim: int,
+        *,
+        hidden_dim: int = 128,
+        prag_weight: float = 0.50,
+        include_context_state: bool = True,
+        smooth_l1_beta: float = 0.05,
+    ) -> None:
+        super().__init__()
+        if int(input_dim) < 1 or int(action_dim) < 1:
+            raise ValueError(f"input_dim ({input_dim}) and action_dim ({action_dim}) must be >= 1.")
+        if not (0.0 <= float(prag_weight) <= 1.0):
+            raise ValueError(f"prag_weight must lie in [0.0, 1.0], got {prag_weight!r}.")
+        self.input_dim = int(input_dim)
+        self.action_dim = int(action_dim)
+        self.prag_weight = float(prag_weight)
+        self.include_context_state = bool(include_context_state)
+        self.smooth_l1_beta = float(smooth_l1_beta)
+        in_width = (2 * self.input_dim) if self.include_context_state else self.input_dim
+        self.net = nn.Sequential(
+            nn.Linear(in_width, int(hidden_dim)),
+            nn.SiLU(),
+            nn.Linear(int(hidden_dim), self.action_dim),
+        )
+
+    def predict_action(
+        self,
+        z_t: Tensor,
+        z_next: Tensor,
+        *,
+        u_world: Tensor | None = None,
+    ) -> Tensor:
+        """Infer executed action `[B, action_dim]` from state pair `(z_t, z_next)`."""
+        if z_t.ndim != 2 or int(z_t.shape[0]) < 1 or z_next.shape != z_t.shape or z_next.device != z_t.device:
+            raise ValueError(
+                f"z_t and z_next must have matching 2D [B >= 1, D] shape and device, got "
+                f"{tuple(z_t.shape)}@{z_t.device} vs {tuple(z_next.shape)}@{z_next.device}."
+            )
+        net_dt = self.net[0].weight.dtype
+        with torch.amp.autocast(device_type=z_t.device.type, enabled=False):
+            z0 = z_t.to(dtype=torch.float32)
+            z1 = z_next.to(dtype=torch.float32)
+            if u_world is not None:
+                uw = u_world.to(device=z0.device, dtype=torch.float32)
+                s0 = z0 @ uw
+                ds = (z1 - z0) @ uw
+            else:
+                s0 = z0
+                ds = z1 - z0
+            if int(ds.shape[-1]) != self.input_dim:
+                raise ValueError(
+                    f"Projected state dim {ds.shape[-1]} != DualResidualActionGrounder.input_dim ({self.input_dim})."
+                )
+            inp = torch.cat([s0, ds], dim=-1) if self.include_context_state else ds
+            out = self.net(inp.to(dtype=net_dt)).to(dtype=torch.float32)
+        return out.to(dtype=z_t.dtype if z_t.dtype.is_floating_point else torch.float32)
+
+    def forward(
+        self,
+        z_t: Tensor,
+        z_next_obs: Tensor,
+        z_next_pred: Tensor,
+        a_t: Tensor,
+        *,
+        u_world: Tensor | None = None,
+        return_diagnostics: bool = False,
+    ) -> Tensor | tuple[Tensor, DualResidualDiagnostics]:
+        """Compute combined `(1 - w) * L_ORAG + w * L_PRAG` loss."""
+        proj_dim = int(u_world.shape[1]) if u_world is not None else int(z_t.shape[-1])
+        if proj_dim != self.input_dim:
+            raise ValueError(
+                f"Projected state dim {proj_dim} != DualResidualActionGrounder.input_dim ({self.input_dim})."
+            )
+        return prag_residual_action_loss(
+            self.net,
+            z_t,
+            z_next_obs,
+            z_next_pred,
+            a_t,
+            u_world=u_world,
+            prag_weight=self.prag_weight,
+            include_context_state=self.include_context_state,
+            smooth_l1_beta=self.smooth_l1_beta,
+            return_diagnostics=return_diagnostics,
+        )

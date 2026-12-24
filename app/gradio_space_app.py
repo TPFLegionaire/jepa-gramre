@@ -1,4 +1,4 @@
-"""Interactive 4-tab Gradio / Hugging Face Space application for `jepa-gramreg` (v1.5.0+).
+"""Interactive 4-tab Gradio / Hugging Face Space application for `jepa-gramreg` (v1.6.0+).
 
 Allows researchers and practitioners to:
   1. Render live video-distracted 3D MuJoCo (`dm_control`, when installed locally) or 2D rigid-body
@@ -27,6 +27,7 @@ import torch
 from jepa_gramreg import (
     ContactTransitiveGramReg,
     DINOv2ControlAdapter,
+    DualResidualActionGrounder,
     GramianCuriosityExplorer,
     GramianSubspaceFlowPredictor,
     HierarchicalGramianPlanner,
@@ -50,6 +51,11 @@ RESULTS_V05_PATH = RESULTS_DIR / "v05_dinov2_benchmark_results.json"
 DEFAULT_RES = 140  # 10x10 DINOv2-S/14 patch grid
 
 RESULT_VISUAL_MAP: dict[str, tuple[str, str, str]] = {
+    "v16_live_flow_prag_and_surgery_results.json": (
+        "card22_v16_live_flow_prag_and_surgery.png",
+        "card15_hjepa_barrier_detour_rollout.gif",
+        "v1.6.0 Live-Target Subspace Flow, Zero-Privilege ORAG+PRAG & Zero-Gradient Voronoi Edge Surgery (Theorem 18)",
+    ),
     "v15_sim2real_so101_results.json": (
         "card20_v15_sim2real_so101.png",
         "lerobot_v15_sim2real_so101.gif",
@@ -665,6 +671,34 @@ def run_live_hjepa_and_occlusion_belief_demo(
     )
     mt_clutter_leak = float(uw_mt[5:, :].square().sum().item()) / 5.0
 
+    # 5. Theorem 18: Live-Target Subspace Flow, ORAG+PRAG, & Zero-Gradient Surprise-Gated Edge Surgery
+    surg_flash_obs = torch.zeros((1, 6))
+    surg_flash_obs[0, :2] = torch.tensor([0.0, -0.10])
+    surg_flash_obs[0, 2:] = 35.0
+    surg_pred = torch.zeros((1, 6))
+    surg_pred[0, :2] = torch.tensor([0.0, -0.10])
+    surg_prev = torch.zeros((1, 6))
+    surg_prev[0, :2] = torch.tensor([0.0, -0.24])
+    d_flash_18 = planner.sever_edge_on_surprise(
+        surg_prev, surg_flash_obs, surg_pred, surprise_threshold=0.02
+    )
+    surg_blocked = torch.zeros((1, 6))
+    surg_blocked[0, :2] = torch.tensor([0.0, -0.24])
+    surg_attempt = torch.zeros((1, 6))
+    surg_attempt[0, :2] = torch.tensor([0.0, 0.05])
+    d_slam_18 = planner.sever_edge_on_surprise(
+        surg_prev, surg_blocked, surg_attempt, surprise_threshold=0.02
+    )
+    planner.restore_original_edges()
+    grounder_18 = DualResidualActionGrounder(input_dim=2, action_dim=2, hidden_dim=32, prag_weight=0.5)
+    _, prag_d18 = grounder_18(
+        torch.cat(z0_mt_l, dim=0)[:32, :2],
+        torch.cat(z1_mt_l, dim=0)[:32, :2],
+        torch.cat(z1_mt_l, dim=0)[:32, :2],
+        torch.cat(u0_mt_l, dim=0)[:32],
+        return_diagnostics=True,
+    )
+
     metrics = {
         "theorem14_hjepa_voronoi_detour": {
             "slow_background_drift_scale": round(float(slow_drift_scale), 2),
@@ -696,6 +730,13 @@ def run_live_hjepa_and_occlusion_belief_demo(
             "shared_ctrl_mp_threshold": round(float(mt_diag.shared_ctrl_mp_threshold), 4),
             "single_task_equiv_mp_threshold": round(float(mt_diag.single_task_equiv_mp_threshold), 4),
             "table_shader_clutter_leak": round(mt_clutter_leak, 5),
+        },
+        "theorem18_live_flow_prag_and_edge_surgery": {
+            "lighting_flash_35x_false_surgery": bool(d_flash_18.triggered_surgery),
+            "lighting_flash_world_surprise_sq": round(float(d_flash_18.world_surprise_sq), 8),
+            "slammed_barrier_triggered_surgery": bool(d_slam_18.triggered_surgery),
+            "slammed_barrier_severed_edges": int(d_slam_18.severed_this_call),
+            "dual_residual_prag_weight": round(float(prag_d18.prag_weight), 2),
         },
     }
     return np.asarray(img, dtype=np.uint8), metrics
@@ -807,6 +848,7 @@ def build_gradio_blocks() -> Any:
         (
             cand
             for cand in (
+                "v16_live_flow_prag_and_surgery_results.json",
                 "v15_sim2real_so101_results.json",
                 "v15_multitask_3cam_sim2wild_results.json",
                 "v14_real_so101_stereo_results.json",
@@ -827,15 +869,15 @@ def build_gradio_blocks() -> Any:
     _, init_gif_html, init_res_json = resolve_benchmark_visual_bundle(default_res_file)
 
     with gr.Blocks(
-        title="jepa-gramreg v1.5.0: Multi-Task Sim-to-Wild, Complementary 3D Stereo & Occlusion-Persistent World Models",
+        title="jepa-gramreg v1.6.0: Live-Target Subspace Flow, Zero-Privilege PRAG, Voronoi Edge Surgery & Multi-Task Sim-to-Wild",
     ) as demo:
         gr.HTML(
             '<div style="padding-right:340px;line-height:1.5;">'
-            '<h2 style="margin:0 0 6px 0;"><code>jepa-gramreg v1.5.0</code> &amp; <code>lerobot-policy-jepa-gramreg v0.5.0</code></h2>'
-            "<p style=\"margin:0 0 8px 0;\">Multi-Task Shared-Actuator <code>Sim-to-Wild</code> Co-Training, Complementary 3D Stereo &amp; Contact-Transitive Gramian regularization, "
-            "Anisotropic Multi-Camera Occlusion Belief Filtering, H-JEPA Voronoi Subgoal Detours, Auto-Rank Subspace Flow, and zero-shot physical "
-            "Hugging Face <code>LeRobot</code> <code>SO-101</code> hardware control, backed by "
-            "<strong>17 machine-checked Lean 4.36.0 theorems</strong> (<code>0 sorry</code>, <code>0</code> custom axioms). "
+            '<h2 style="margin:0 0 6px 0;"><code>jepa-gramreg v1.6.0</code> &amp; <code>lerobot-policy-jepa-gramreg v0.6.0</code></h2>'
+            "<p style=\"margin:0 0 8px 0;\">Live-Target Clean-Latent Subspace Flow, Zero-Privilege <code>ORAG + PRAG</code> Residual Action Grounding, "
+            "Zero-Gradient Surprise-Gated Tropical Voronoi Edge Surgery, Multi-Task Shared-Actuator <code>Sim-to-Wild</code> Co-Training, "
+            "Complementary 3D Stereo &amp; Anisotropic Occlusion Belief Filtering, and physical Hugging Face <code>LeRobot</code> <code>SO-101</code> control, backed by "
+            "<strong>18 machine-checked Lean 4.36.0 theorems</strong> (<code>0 sorry</code>, <code>0</code> custom axioms). "
             '<a href="https://github.com/TPFLegionaire/jepa-gramre" target="_blank">Core GitHub</a> · '
             '<a href="https://github.com/TPFLegionaire/lerobot_policy_jepa_gramreg" target="_blank">LeRobot Plugin</a> · '
             '<a href="https://huggingface.co/ManuelBoissiere/lerobot-jepa-gramreg-so101-v04" target="_blank">HF Pretrained SO-101</a> · '
@@ -929,24 +971,24 @@ def build_gradio_blocks() -> Any:
                 outputs=[sim_img, sim_json],
             )
 
-        with gr.Tab("3. Live H-JEPA, Occlusion, 3D Stereo & Multi-Task Sim-to-Wild (Theorems 14-17)"):
+        with gr.Tab("3. Live H-JEPA, Edge Surgery, Occlusion, 3D Stereo & Sim-to-Wild (Theorems 14-18)"):
             gr.Markdown(
-                "Runs live PyTorch `HierarchicalGramianPlanner` (Theorem 14 Voronoi barrier detour immune to `25x` "
-                "`0.998` slow background drift), `KalmanWorldBeliefFilter` (Theorem 15 single- and dual-camera blackout "
-                "object permanence), `infer_complementary_stereo_subspace` + `anisotropic_precision=True` "
-                "(Theorem 16 orthogonal 3D `ee_z + tgt_z` discovery), and `infer_multitask_world_subspace` "
-                "(Theorem 17 3-task shared-actuator MP recovery, per-task object union, and table-shader nullspace quenching)."
+                "Runs live PyTorch `HierarchicalGramianPlanner` + `sever_edge_on_surprise` (Theorems 14 & 18 Voronoi "
+                "barrier detour & zero-gradient tropical edge surgery immune to `35x` lighting flashes), "
+                "`KalmanWorldBeliefFilter` (Theorem 15 blackout permanence), `infer_complementary_stereo_subspace` "
+                "(Theorem 16 orthogonal 3D `ee_z + tgt_z`), `infer_multitask_world_subspace` (Theorem 17 3-task "
+                "shared-actuator `Sim-to-Wild`), and `DualResidualActionGrounder` (Theorem 18 `ORAG + PRAG`)."
             )
             with gr.Row():
                 drift_slider = gr.Slider(5.0, 40.0, value=25.0, step=1.0, label="Slow Background Drift Scale (ker W_H)")
                 spike_slider = gr.Slider(1.0, 8.0, value=4.0, step=0.5, label="Occluded Camera Corruption Spike")
-            hj_btn = gr.Button("Run Live H-JEPA, Occlusion, 3D Stereo & Multi-Task Sim-to-Wild (~0.2s)", variant="primary")
+            hj_btn = gr.Button("Run Live Theorems 14-18 Inspector (~0.2s)", variant="primary")
             hj_img = gr.Image(
                 label="Left: H-GramReg Barrier Detour | Center: Occlusion Permanence | Right: 3D Stereo U_{1\\0} Energy",
                 interactive=False,
             )
             hj_json = gr.JSON(
-                label="Live Theorems 14-17 Telemetry (Voronoi Waypoints, Occlusion MSE, 3D Stereo & Multi-Task Sim-to-Wild)",
+                label="Live Theorems 14-18 Telemetry (Voronoi Edge Surgery, Occlusion MSE, 3D Stereo, Sim-to-Wild & PRAG)",
             )
             hj_btn.click(
                 fn=run_live_hjepa_and_occlusion_belief_demo,

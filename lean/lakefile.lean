@@ -81,3 +81,9 @@ lean_lib «MultiTaskSim2WildStatement» where
 
 @[default_target]
 lean_lib «MultiTaskSim2WildProof» where
+
+@[default_target]
+lean_lib «LiveFlowPragSurgeryStatement» where
+
+@[default_target]
+lean_lib «LiveFlowPragSurgeryProof» where

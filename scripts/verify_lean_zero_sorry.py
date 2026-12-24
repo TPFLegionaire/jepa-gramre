@@ -35,6 +35,7 @@ AUDITED_DECLARATIONS: list[tuple[str, str, str]] = [
     ("Theorem 15 (Multi-Camera Occlusion Belief Filtering & Object Permanence in U_world)", "OcclusionBeliefProof.lean", "theorem15_occlusion_world_belief_proof"),
     ("Theorem 16 (Complementary 3D Stereo Observability & Anisotropic Precision-Gated Multi-View Fusion)", "StereoBeliefProof.lean", "theorem16_complementary_stereo_belief_proof"),
     ("Theorem 17 (Multi-Task Shared-Actuator Gramian Co-Training & Zero-Shot Sim-to-Wild Invariance)", "MultiTaskSim2WildProof.lean", "theorem17_multitask_cotraining_and_sim2wild_proof"),
+    ("Theorem 18 (Live-Target Clean-Latent Subspace Flow, ORAG+PRAG Grounding & Surprise-Gated Edge Surgery)", "LiveFlowPragSurgeryProof.lean", "theorem18_live_flow_prag_and_edge_surgery_proof"),
 ]
 
 
