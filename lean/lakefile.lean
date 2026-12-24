@@ -75,3 +75,9 @@ lean_lib «StereoBeliefStatement» where
 
 @[default_target]
 lean_lib «StereoBeliefProof» where
+
+@[default_target]
+lean_lib «MultiTaskSim2WildStatement» where
+
+@[default_target]
+lean_lib «MultiTaskSim2WildProof» where

@@ -3,6 +3,7 @@ Lean 4 kernel axioms (`declarations.tsv`), and safe `torch.load(..., weights_onl
 
 from __future__ import annotations
 
+import ast
 import json
 import os
 import re
@@ -16,7 +17,7 @@ ALLOWED_AXIOMS = {"propext", "Quot.sound", "Classical.choice"}
 SORRY_RE = re.compile(r"\b(sorry|admit)\b")
 NATIVE_DECIDE_RE = re.compile(r"\bnative_decide\b")
 CUSTOM_AXIOM_RE = re.compile(r"^\s*axiom\s+", re.MULTILINE)
-TORCH_LOAD_RE = re.compile(r"torch\.load\s*\(([^)]*)\)", re.DOTALL)
+NESTED_BLOCK_COMMENT_RE = re.compile(r"/-((?:(?!/\-|\-/).)*)-/", re.DOTALL)
 
 AUDITED_DECLARATIONS: list[tuple[str, str, str]] = [
     ("Theorem 1-3 (Master)", "Proof.lean", "balanced_gramreg_master_verified"),
@@ -33,11 +34,17 @@ AUDITED_DECLARATIONS: list[tuple[str, str, str]] = [
     ("Theorem 14 (Hierarchical Gramian Subgoal Reachability & Slow-Distractor Immunity)", "HierarchicalProof.lean", "theorem14_hierarchical_gramian_subgoal_proof"),
     ("Theorem 15 (Multi-Camera Occlusion Belief Filtering & Object Permanence in U_world)", "OcclusionBeliefProof.lean", "theorem15_occlusion_world_belief_proof"),
     ("Theorem 16 (Complementary 3D Stereo Observability & Anisotropic Precision-Gated Multi-View Fusion)", "StereoBeliefProof.lean", "theorem16_complementary_stereo_belief_proof"),
+    ("Theorem 17 (Multi-Task Shared-Actuator Gramian Co-Training & Zero-Shot Sim-to-Wild Invariance)", "MultiTaskSim2WildProof.lean", "theorem17_multitask_cotraining_and_sim2wild_proof"),
 ]
 
 
 def strip_lean_comments(src: str) -> str:
-    text = re.sub(r"/-.*?-/", "", src, flags=re.DOTALL)
+    text = src
+    while True:
+        next_text = NESTED_BLOCK_COMMENT_RE.sub("", text)
+        if next_text == text:
+            break
+        text = next_text
     text = re.sub(r"--.*$", "", text, flags=re.MULTILINE)
     return text
 
@@ -74,7 +81,7 @@ def resolve_toolchain_arg(lean_dir: Path, lake_bin: str) -> list[str]:
 
 
 def audit_torch_load_safety(repo_root: Path) -> list[str]:
-    """Ensure no Python module calls `torch.load(...)` without `weights_only=True`."""
+    """Ensure no Python module calls `torch.load(...)` without `weights_only=True` (via Python AST)."""
     unsafe_hits: list[str] = []
     for sub in ("src", "app", "benchmarks", "scripts", "tests"):
         folder = repo_root / sub
@@ -84,10 +91,29 @@ def audit_torch_load_safety(repo_root: Path) -> list[str]:
             if py.name == "verify_lean_zero_sorry.py":
                 continue
             text = py.read_text(encoding="utf-8")
-            for m in TORCH_LOAD_RE.finditer(text):
-                args_str = m.group(1)
-                if "weights_only=True" not in args_str and "weights_only = True" not in args_str:
-                    unsafe_hits.append(f"{py.relative_to(repo_root)}:torch.load without weights_only=True")
+            try:
+                tree = ast.parse(text, filename=str(py))
+            except SyntaxError as exc:
+                unsafe_hits.append(f"{py.relative_to(repo_root)}:SyntaxError:{exc.lineno}")
+                continue
+            for node in ast.walk(tree):
+                if (
+                    isinstance(node, ast.Call)
+                    and isinstance(node.func, ast.Attribute)
+                    and node.func.attr == "load"
+                    and isinstance(node.func.value, ast.Name)
+                    and node.func.value.id == "torch"
+                ):
+                    has_safe_kw = any(
+                        kw.arg == "weights_only"
+                        and isinstance(kw.value, ast.Constant)
+                        and kw.value.value is True
+                        for kw in node.keywords
+                    )
+                    if not has_safe_kw:
+                        unsafe_hits.append(
+                            f"{py.relative_to(repo_root)}:{node.lineno}:torch.load without weights_only=True"
+                        )
     return unsafe_hits
 
 
@@ -202,7 +228,7 @@ def audit_lean_directory(
         "native_decide_count": len(native_decide_hits),
         "custom_axiom_declarations": axiom_decl_hits,
         "kernel_checked": kernel_checked,
-        "warning_as_error": True,
+        "warning_as_error": bool(kernel_checked),
         "declarations_audited": len(AUDITED_DECLARATIONS),
         "per_declaration_axioms": per_decl_axioms,
         "axioms_used": axioms_used,

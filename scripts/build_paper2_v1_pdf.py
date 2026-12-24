@@ -1,4 +1,4 @@
-"""Deterministic Paper #2 (`jepa-gramreg v1.4.0`) Academic Preprint PDF Compiler.
+"""Deterministic Paper #2 (`jepa-gramreg v1.5.0`) Academic Preprint PDF Compiler.
 
 Reads authoritative verified benchmark artifacts (`results/*.json`), machine-checked Lean 4.36.0
 kernel declarations (`lean/declarations.tsv`), and high-DPI benchmark cards (`docs/assets/card*.png`),
@@ -57,6 +57,8 @@ def build_html_manuscript() -> str:
     v13_so = _load_json("v13_real_so101_hardware_results.json")
     v14_so = _load_json("v14_real_so101_stereo_results.json")
     v14_mj = _load_json("v14_mujoco_3d_stereo_results.json")
+    v15_s2r = _load_json("v15_sim2real_so101_results.json")
+    v15_mt3 = _load_json("v15_multitask_3cam_sim2wild_results.json")
 
     decl_rows = []
     for ln in (REPO_ROOT / "lean" / "declarations.tsv").read_text(encoding="utf-8").splitlines()[1:]:
@@ -105,6 +107,8 @@ def build_html_manuscript() -> str:
     img_c17 = _b64_png("card17_v13_real_so101_hardware.png")
     img_c18 = _b64_png("card18_v14_real_so101_stereo.png")
     img_c19 = _b64_png("card19_v14_mujoco_3d_stereo.png")
+    img_c20 = _b64_png("card20_v15_sim2real_so101.png")
+    img_c21 = _b64_png("card21_v15_multitask_3cam_sim2wild.png")
 
     lean_tr_html = "\n".join(
         f"<tr><td><code>{t}</code></td><td><code>lean/{f}</code></td><td><code>{d}</code></td><td><code>{a}</code></td></tr>"
@@ -171,11 +175,75 @@ def build_html_manuscript() -> str:
         )
     mj14_table_html = "\n".join(mj14_rows_html)
 
+    methods_15_s2r = [
+        ("act_official", "Official <code>LeRobot</code> <code>ACTPolicy</code> (3-Task Sim)"),
+        ("diffusion_official", "Official <code>LeRobot</code> <code>DiffusionPolicy</code> (3-Task Sim)"),
+        ("sadl_jepa", "<code>SADL-JEPA</code> + Flow Head (3-Task Sim, <code>arXiv:2611.21596</code>)"),
+        ("jepa_gramreg_v04_single", "<code>JEPAGramRegPolicy v0.4.0</code> (1-Task Sim)"),
+        ("jepa_gramreg_v05_sim2wild", "<strong><code>JEPAGramRegPolicy v0.5.0</code> (3-Task <code>Sim2Wild</code>, Thm 17)</strong>"),
+    ]
+    s2r_reg = v15_s2r["regimes"]
+    s2r15_rows_html = []
+    for mk, mlabel in methods_15_s2r:
+        is_ours = mk == "jepa_gramreg_v05_sim2wild"
+        b_o = "<strong>" if is_ours else ""
+        b_c = "</strong>" if is_ours else ""
+        cl_p = s2r_reg["clean_real_so101_zeroshot"]["precision_sub_18deg_pct"][mk]
+        cl_m = s2r_reg["clean_real_so101_zeroshot"]["joint_mae_deg"][mk]
+        sh_p = s2r_reg["real_wild_lighting_glare_shift"]["precision_sub_18deg_pct"][mk]
+        sh_m = s2r_reg["real_wild_lighting_glare_shift"]["joint_mae_deg"][mk]
+        up_p = s2r_reg["real_up_webcam_blackout"]["precision_sub_18deg_pct"][mk]
+        up_m = s2r_reg["real_up_webcam_blackout"]["joint_mae_deg"][mk]
+        sd_p = s2r_reg["real_side_webcam_blackout"]["precision_sub_18deg_pct"][mk]
+        du_p = s2r_reg["real_dual_webcam_blackout"]["precision_sub_18deg_pct"][mk]
+        nu_b = v15_s2r["real_blackout_latent_nuisance_pct"][mk]
+        s2r15_rows_html.append(
+            f"<tr><td>{mlabel}</td>"
+            f"<td>{b_o}<code>{cl_p['mean']:.2f}% &plusmn; {cl_p['std']:.2f}%</code> (<code>{cl_m['mean']:.2f}d</code>){b_c}</td>"
+            f"<td>{b_o}<code>{sh_p['mean']:.2f}% &plusmn; {sh_p['std']:.2f}%</code> (<code>{sh_m['mean']:.2f}d</code>){b_c}</td>"
+            f"<td>{b_o}<code>{up_p['mean']:.2f}% &plusmn; {up_p['std']:.2f}%</code> (<code>{up_m['mean']:.2f}d</code>){b_c}</td>"
+            f"<td>{b_o}<code>{sd_p['mean']:.2f}% &plusmn; {sd_p['std']:.2f}%</code>{b_c}</td>"
+            f"<td>{b_o}<code>{du_p['mean']:.2f}% &plusmn; {du_p['std']:.2f}%</code>{b_c}</td>"
+            f"<td>{b_o}<code>{nu_b['mean']:.2f}% &plusmn; {nu_b['std']:.2f}%</code>{b_c}</td></tr>"
+        )
+    s2r15_table_html = "\n".join(s2r15_rows_html)
+
+    methods_15_mt3 = [
+        ("act_cotrained", "Official <code>ACTPolicy</code> (Co-Trained, <code>1x</code>)"),
+        ("diffusion_cotrained", "Official <code>DiffusionPolicy</code> (Co-Trained, <code>1x</code>)"),
+        ("sadl_cotrained", "<code>SADL-JEPA</code> + Flow Head (Co-Trained, <code>1x</code>)"),
+        ("jepa_gramreg_v04_singletask_3x", "<code>JEPAGramRegPolicy v0.4.0</code> (3 Separate Models, <code>3x</code>)"),
+        ("jepa_gramreg_v05_cotrained", "<strong><code>JEPAGramRegPolicy v0.5.0</code> (Co-Trained <code>Sim2Wild</code>, <code>1x</code>)</strong>"),
+    ]
+    mt3_reg = v15_mt3["regimes"]
+    mt3_rows_html = []
+    for mk, mlabel in methods_15_mt3:
+        is_ours = mk == "jepa_gramreg_v05_cotrained"
+        b_o = "<strong>" if is_ours else ""
+        b_c = "</strong>" if is_ours else ""
+        cl_t = mt3_reg["clean_white_digital_twin"]["per_task_dock_success_pct"][mk]
+        cl_c = mt3_reg["clean_white_digital_twin"]["uncut_3task_chain_success_pct"][mk]
+        sw_t = mt3_reg["table_and_backdrop_color_swap"]["per_task_dock_success_pct"][mk]
+        sw_c = mt3_reg["table_and_backdrop_color_swap"]["uncut_3task_chain_success_pct"][mk]
+        fw_t = mt3_reg["full_sim_to_wild"]["per_task_dock_success_pct"][mk]
+        fw_c = mt3_reg["full_sim_to_wild"]["uncut_3task_chain_success_pct"][mk]
+        fw_e = mt3_reg["full_sim_to_wild"]["terminal_3d_error_cm"][mk]
+        hb_t = mt3_reg["head_cam_blackout_sim2wild"]["per_task_dock_success_pct"][mk]
+        mt3_rows_html.append(
+            f"<tr><td>{mlabel}</td>"
+            f"<td>{b_o}<code>{cl_t['mean']:.2f}%</code> / <code>{cl_c['mean']:.2f}%</code>{b_c}</td>"
+            f"<td>{b_o}<code>{sw_t['mean']:.2f}%</code> / <code>{sw_c['mean']:.2f}%</code>{b_c}</td>"
+            f"<td>{b_o}<code>{fw_t['mean']:.2f}% &plusmn; {fw_t['std']:.2f}%</code> / <code>{fw_c['mean']:.2f}%</code>{b_c}</td>"
+            f"<td>{b_o}<code>{hb_t['mean']:.2f}% &plusmn; {hb_t['std']:.2f}%</code>{b_c}</td>"
+            f"<td>{b_o}<code>{fw_e['mean']:.2f} &plusmn; {fw_e['std']:.2f} cm</code>{b_c}</td></tr>"
+        )
+    mt3_table_html = "\n".join(mt3_rows_html)
+
     html = f"""<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8" />
-<title>Contact-Transitive, Multi-Camera Occlusion, and Complementary 3D Stereo Minimal-Realization World Models: Escaping Background Collapse, Symmetric Bifurcations, Noisy-TV Traps, Ego-Shadows, and Camera Blackouts in JEPAs</title>
+<title>Contact-Transitive, Multi-Camera Occlusion, Complementary 3D Stereo, and Multi-Task Sim-to-Wild Minimal-Realization World Models: Escaping Background Collapse, Symmetric Bifurcations, Noisy-TV Traps, Ego-Shadows, and Camera Blackouts in JEPAs</title>
 <style>
   @page {{
     size: A4;
@@ -303,11 +371,11 @@ def build_html_manuscript() -> str:
 </head>
 <body>
 
-<h1>Contact-Transitive, Multi-Camera Occlusion, and Complementary 3D Stereo Minimal-Realization World Models: Escaping Background Collapse, Symmetric Bifurcations, Noisy-TV Traps, Ego-Shadows, and Camera Blackouts in JEPAs</h1>
+<h1>Contact-Transitive, Multi-Camera Occlusion, Complementary 3D Stereo, and Multi-Task Sim-to-Wild Minimal-Realization World Models: Escaping Background Collapse, Symmetric Bifurcations, Noisy-TV Traps, Ego-Shadows, and Camera Blackouts in JEPAs</h1>
 
 <div class="authors">
   <strong>Manuel Boissiere</strong> (Independent Researcher, United Kingdom &middot; ORCID: 0009-0002-8942-9091)<br/>
-  Preprint Technical Report for <code>jepa-gramreg v1.4.0</code> and <code>lerobot_policy_jepa_gramreg v0.4.0</code> &middot; December 23, 2026
+  Preprint Technical Report for <code>jepa-gramreg v1.5.0</code> and <code>lerobot_policy_jepa_gramreg v0.5.0</code> &middot; December 23, 2026
 </div>
 
 <div class="meta-links">
@@ -322,7 +390,7 @@ def build_html_manuscript() -> str:
   <div class="abstract-title">Abstract</div>
   Joint-Embedding Predictive Architectures (JEPAs) prevent representation collapse via isotropic covariance penalties (<code>VICReg</code>, <code>SIGReg</code>) that force unit variance across all <i>D</i> latent axes. Building on <code>Balanced-GramReg</code> (<code>v0.1.0</code>, Zenodo <code>10.5281/zenodo.25316851</code>), we show that scaling self-supervised world models to multi-room exploration, non-convex barrier detours, pretrained Vision Transformers (<code>DINOv2</code>/<code>DINOv3</code>), reward-free random play, and physical multi-camera robot arms exposes ten distinct failure walls: (1) slow-background global optima (<code>arXiv:2612.26987</code>) and multi-dimensional background dominance in <code>SIGReg + IDM</code> models; (2) spatial dilution of thin manipulators under <code>1x1 AvgPool</code> readouts; (3) deterministic L2 midpoint collapse across symmetric contact bifurcations; (4) Noisy-TV addiction during online curiosity-driven data collection; (5) dependence on oracle controllable rank hints; (6) pre-contact passive-object blindness (<i>B<sub>z</sub> = 0</i> prior to grasp); (7) reward-free random-play object blindness and holonomic ego-shadow illusions; (8) slow-distractor macro hijacking and dead-end U-pocket barrier trapping in hierarchical planners (<code>H-JEPA</code>); (9) out-of-distribution collapse of unweighted multi-camera concatenation under lens occlusion or USB webcam dropout; and (10) primary-camera optical-axis depth foreshortening, cross-camera differential glare amplification, and scalar-precision shrinkage bias in multi-view 3D spatial control.
   <br/><br/>
-  We present <code>jepa-gramreg v1.4.0</code> and the Hugging Face <code>LeRobot</code> plugin <code>lerobot_policy_jepa_gramreg v0.4.0</code>, unifying <strong>16 machine-checked Lean 4.36.0 theorems</strong> (<code>0 sorry</code>, <code>0 native_decide</code>, <code>0</code> custom axioms) with modular MIT-licensed PyTorch layers. Across 5 random seeds (<code>11, 23, 37, 53, 71</code>) on an NVIDIA RTX 3090: <code>SupplyCoupledBalancedGramReg</code> escapes the 10,000-background persistence trap (<code>{b04a["mean_shifted_bg_acc_pct"]["gramreg_v04_supply_idm"]:.1f}%</code> vs <code>{b04a["mean_shifted_bg_acc_pct"]["lewm_sigreg"]:.2f}%</code> <code>LeWM</code>) and achieves <code>100.0%</code> <code>5/5</code>-seed 180-degree RGB swing-up; <code>DINOv2ControlAdapter</code> lifts 3D MuJoCo <code>reacher-easy</code> shifted-background reach <code>5.0x</code> over <code>SIGReg</code>; <code>GramianSubspaceFlowPredictor</code> resolves bimodal <code>PushT</code> docking (<code>{b06b["mean_dual_dock_iou_pct"]["subspace_flow_gramreg_v06"]:.1f}%</code> vs <code>{b06b["mean_dual_dock_iou_pct"]["det_l2_gramreg_v05"]:.1f}%</code> L2 IoU, <code>0.00000</code> nullspace noise); <code>GramianCuriosityExplorer</code> reaches <code>{b07b["mean_downstream_visual_reach_pct"]["gramian_curiosity_v07"]:.1f}% &plusmn; {b07b["std_downstream_visual_reach_pct"]["gramian_curiosity_v07"]:.1f}%</code> shifted-background visual arena goals vs <code>{b07b["mean_downstream_visual_reach_pct"]["ambient_curiosity"]:.1f}%</code> ambient curiosity; <code>ContactTransitiveGramReg</code> (<code>CTC-JEPA</code>, Theorem 13) beats 8 contemporary JEPA families on 100% reward-free random play (<code>{b11a["mean_2obj_shifted_room_success_pct"]["v110_contact_transitive"]:.1f}% &plusmn; {b11a["std_2obj_shifted_room_success_pct"]["v110_contact_transitive"]:.1f}%</code> vs <code>0.0%-0.6%</code>); <code>HierarchicalGramianPlanner</code> (Theorem 14) lifts 16D U-pocket detour escape under <code>25x</code> slow drift from <code>0.00%-0.94%</code> to <code>{b12a["u_trap_escape_success_pct"]["h_gramreg_v12"]["mean"]:.2f}% &plusmn; {b12a["u_trap_escape_success_pct"]["h_gramreg_v12"]["std"]:.2f}%</code> (<code>99.82%</code> physical purity); and complementary 3D stereo belief fusion (<code>infer_complementary_stereo_subspace</code> + anisotropic directional <code>KalmanWorldBeliefFilter</code> + <code>LocalRetinaContrastNorm</code>, Theorems 15 and 16) validates on real physical <code>LeRobot</code> <code>SO-101</code> 6-DoF dual-webcam hardware (<code>lerobot/svla_so101_pickplace</code>, <code>11,939</code> AV1 frames), reaching <code>{so14_reg["clean_real_dualcam"]["precision_sub_8deg_pct"]["jepa_gramreg_v04_stereo"]["mean"]:.2f}%</code> Clean sub-<code>8 deg</code> precision while winning <code>#1</code> in sub-<code>8 deg</code> precision on all <code>5/5</code> seeds across Room Lighting/Glare/Clutter Shift (<code>{so14_reg["real_lighting_clutter_shift"]["precision_sub_8deg_pct"]["jepa_gramreg_v04_stereo"]["mean"]:.2f}%</code> vs <code>{so14_reg["real_lighting_clutter_shift"]["precision_sub_8deg_pct"]["diffusion_official"]["mean"]:.2f}%</code> <code>DiffusionPolicy</code> and <code>{so14_reg["real_lighting_clutter_shift"]["precision_sub_8deg_pct"]["act_official"]["mean"]:.2f}%</code> <code>ACTPolicy</code>), Overhead Webcam Blackout (<code>{so14_reg["real_up_cam_blackout"]["precision_sub_8deg_pct"]["jepa_gramreg_v04_stereo"]["mean"]:.2f}%</code>, <code>{so14_reg["real_up_cam_blackout"]["joint_mae_deg"]["jepa_gramreg_v04_stereo"]["mean"]:.2f} deg</code> mean MAE), Side Webcam Blackout (<code>{so14_reg["real_side_cam_blackout"]["precision_sub_8deg_pct"]["jepa_gramreg_v04_stereo"]["mean"]:.2f}%</code>), and Simultaneous Dual-Webcam Blackout (<code>{so14_reg["real_intermittent_dual_blackout"]["precision_sub_8deg_pct"]["jepa_gramreg_v04_stereo"]["mean"]:.2f}%</code>, <code>{v14_so["blackout_latent_nuisance_pct"]["jepa_gramreg_v04_stereo"]["mean"]:.2f}%</code> mean blackout nuisance, <code>4/5</code> seeds), alongside 3D <code>MuJoCo 4.2.0</code> 6-DoF complementary stereo spatial docking (<code>{mj14_reg["clean_3d_stereo"]["dock_3d_success_pct"]["jepa_gramreg_v04_stereo"]["mean"]:.2f}%</code> Clean, <code>{mj14_reg["robowild_3d_shift"]["dock_3d_success_pct"]["jepa_gramreg_v04_stereo"]["mean"]:.2f}%</code> Full 3D <code>RoboWild</code>, <code>{mj14_reg["robowild_top_blackout"]["dock_3d_success_pct"]["jepa_gramreg_v04_stereo"]["mean"]:.2f}%</code> Overhead Blackout, and <code>{mj14_reg["robowild_dual_blackout"]["dock_3d_success_pct"]["jepa_gramreg_v04_stereo"]["mean"]:.2f}%</code> Dual Blackout).
+  We present <code>jepa-gramreg v1.5.0</code> and the Hugging Face <code>LeRobot</code> plugin <code>lerobot_policy_jepa_gramreg v0.5.0</code>, unifying <strong>17 machine-checked Lean 4.36.0 theorems</strong> (<code>0 sorry</code>, <code>0 native_decide</code>, <code>0</code> custom axioms) with modular MIT-licensed PyTorch layers. Across 5 random seeds (<code>11, 23, 37, 53, 71</code>) on an NVIDIA RTX 3090: <code>SupplyCoupledBalancedGramReg</code> escapes the 10,000-background persistence trap (<code>{b04a["mean_shifted_bg_acc_pct"]["gramreg_v04_supply_idm"]:.1f}%</code> vs <code>{b04a["mean_shifted_bg_acc_pct"]["lewm_sigreg"]:.2f}%</code> <code>LeWM</code>) and achieves <code>100.0%</code> <code>5/5</code>-seed 180-degree RGB swing-up; <code>DINOv2ControlAdapter</code> lifts 3D MuJoCo <code>reacher-easy</code> shifted-background reach <code>5.0x</code> over <code>SIGReg</code>; <code>GramianSubspaceFlowPredictor</code> resolves bimodal <code>PushT</code> docking (<code>{b06b["mean_dual_dock_iou_pct"]["subspace_flow_gramreg_v06"]:.1f}%</code> vs <code>{b06b["mean_dual_dock_iou_pct"]["det_l2_gramreg_v05"]:.1f}%</code> L2 IoU, <code>0.00000</code> nullspace noise); <code>GramianCuriosityExplorer</code> reaches <code>{b07b["mean_downstream_visual_reach_pct"]["gramian_curiosity_v07"]:.1f}% &plusmn; {b07b["std_downstream_visual_reach_pct"]["gramian_curiosity_v07"]:.1f}%</code> shifted-background visual arena goals vs <code>{b07b["mean_downstream_visual_reach_pct"]["ambient_curiosity"]:.1f}%</code> ambient curiosity; <code>ContactTransitiveGramReg</code> (<code>CTC-JEPA</code>, Theorem 13) beats 8 contemporary JEPA families on 100% reward-free random play (<code>{b11a["mean_2obj_shifted_room_success_pct"]["v110_contact_transitive"]:.1f}% &plusmn; {b11a["std_2obj_shifted_room_success_pct"]["v110_contact_transitive"]:.1f}%</code> vs <code>0.0%-0.6%</code>); <code>HierarchicalGramianPlanner</code> (Theorem 14) lifts 16D U-pocket detour escape under <code>25x</code> slow drift from <code>0.00%-0.94%</code> to <code>{b12a["u_trap_escape_success_pct"]["h_gramreg_v12"]["mean"]:.2f}% &plusmn; {b12a["u_trap_escape_success_pct"]["h_gramreg_v12"]["std"]:.2f}%</code> (<code>99.82%</code> physical purity); and complementary 3D stereo belief fusion (<code>infer_complementary_stereo_subspace</code> + anisotropic directional <code>KalmanWorldBeliefFilter</code> + <code>LocalRetinaContrastNorm</code>, Theorems 15 and 16) validates on real physical <code>LeRobot</code> <code>SO-101</code> 6-DoF dual-webcam hardware (<code>lerobot/svla_so101_pickplace</code>, <code>11,939</code> AV1 frames), reaching <code>{so14_reg["clean_real_dualcam"]["precision_sub_8deg_pct"]["jepa_gramreg_v04_stereo"]["mean"]:.2f}%</code> Clean sub-<code>8 deg</code> precision while winning <code>#1</code> in sub-<code>8 deg</code> precision on all <code>5/5</code> seeds across Room Lighting/Glare/Clutter Shift (<code>{so14_reg["real_lighting_clutter_shift"]["precision_sub_8deg_pct"]["jepa_gramreg_v04_stereo"]["mean"]:.2f}%</code> vs <code>{so14_reg["real_lighting_clutter_shift"]["precision_sub_8deg_pct"]["diffusion_official"]["mean"]:.2f}%</code> <code>DiffusionPolicy</code> and <code>{so14_reg["real_lighting_clutter_shift"]["precision_sub_8deg_pct"]["act_official"]["mean"]:.2f}%</code> <code>ACTPolicy</code>), Overhead Webcam Blackout (<code>{so14_reg["real_up_cam_blackout"]["precision_sub_8deg_pct"]["jepa_gramreg_v04_stereo"]["mean"]:.2f}%</code>, <code>{so14_reg["real_up_cam_blackout"]["joint_mae_deg"]["jepa_gramreg_v04_stereo"]["mean"]:.2f} deg</code> mean MAE), Side Webcam Blackout (<code>{so14_reg["real_side_cam_blackout"]["precision_sub_8deg_pct"]["jepa_gramreg_v04_stereo"]["mean"]:.2f}%</code>), and Simultaneous Dual-Webcam Blackout (<code>{so14_reg["real_intermittent_dual_blackout"]["precision_sub_8deg_pct"]["jepa_gramreg_v04_stereo"]["mean"]:.2f}%</code>, <code>{v14_so["blackout_latent_nuisance_pct"]["jepa_gramreg_v04_stereo"]["mean"]:.2f}%</code> mean blackout nuisance, <code>4/5</code> seeds), alongside 3D <code>MuJoCo 4.2.0</code> 6-DoF complementary stereo spatial docking (<code>{mj14_reg["clean_3d_stereo"]["dock_3d_success_pct"]["jepa_gramreg_v04_stereo"]["mean"]:.2f}%</code> Clean, <code>{mj14_reg["robowild_3d_shift"]["dock_3d_success_pct"]["jepa_gramreg_v04_stereo"]["mean"]:.2f}%</code> Full 3D <code>RoboWild</code>, <code>{mj14_reg["robowild_top_blackout"]["dock_3d_success_pct"]["jepa_gramreg_v04_stereo"]["mean"]:.2f}%</code> Overhead Blackout, and <code>{mj14_reg["robowild_dual_blackout"]["dock_3d_success_pct"]["jepa_gramreg_v04_stereo"]["mean"]:.2f}%</code> Dual Blackout). Finally, <code>MultiTaskSharedActuatorGramReg</code> and <code>infer_multitask_world_subspace</code> (Theorem 17) pool shared robot kinematics across <i>M &ge; 2</i> digital-twin tasks while quenching simulated table-colour and shader shortcuts where action-blind <code>SADL</code> (<code>arXiv:2611.21596</code>) overfits, achieving <code>{s2r_reg["real_wild_lighting_glare_shift"]["precision_sub_18deg_pct"]["jepa_gramreg_v05_sim2wild"]["mean"]:.2f}%</code> zero-shot <code>MuJoCo -&gt; Real SO-101</code> hardware transfer (<code>0</code> real training frames, vs <code>{s2r_reg["real_wild_lighting_glare_shift"]["precision_sub_18deg_pct"]["sadl_jepa"]["mean"]:.2f}%</code> <code>SADL-JEPA</code>) and <code>{mt3_reg["full_sim_to_wild"]["per_task_dock_success_pct"]["jepa_gramreg_v05_cotrained"]["mean"]:.2f}%</code> per-task / <code>{mt3_reg["full_sim_to_wild"]["uncut_3task_chain_success_pct"]["jepa_gramreg_v05_cotrained"]["mean"]:.2f}%</code> uncut 3-task chain docking on 3-camera (<code>Head + Dual Wrist</code>) Full <code>Sim-to-Wild</code> (vs <code>{mt3_reg["full_sim_to_wild"]["per_task_dock_success_pct"]["sadl_cotrained"]["mean"]:.2f}%</code> / <code>{mt3_reg["full_sim_to_wild"]["uncut_3task_chain_success_pct"]["sadl_cotrained"]["mean"]:.2f}%</code> <code>SADL-JEPA</code>).
 </div>
 
 <h2>1. Introduction and scope separation</h2>
@@ -330,12 +398,12 @@ def build_html_manuscript() -> str:
 Self-supervised world models learn compact state representations directly from high-dimensional observations by predicting future latent embeddings rather than reconstructing raw camera pixels (Assran et al., 2023; Zhou et al., 2024; Sobal et al., 2025; Terver et al., 2026; Maes et al., 2026). While isotropic variance-covariance regularization (Balestriero and LeCun, 2025) and recent non-isotropic, sparse, slowness, displacement, or pure inverse-dynamics formulations (Ivashkov et al., 2026; Kuang et al., 2026; Karmann et al., 2026; Zoabi et al., 2026; Byrd et al., 2026; Das and Chaudhari, 2026; Ren et al., 2026) mitigate constant collapse, closed-loop robotic control under visual clutter, passive multi-object contact, ego-motion cast shadows, non-convex barrier detours, and multi-camera occlusions imposes strict system-theoretic identifiability constraints.
 </p>
 <p>
-Following strict epistemic separation between formal verification and non-convex empirical deep learning, Section 2 summarizes all 16 kernel-checked Lean 4.36.0 theorems (compiled across 73 Lake jobs under <code>-DwarningAsError=true</code> with zero external Mathlib dependencies, zero <code>sorry</code> tokens, zero <code>native_decide</code> calls, and only core <code>propext</code> and <code>Quot.sound</code> axioms). Sections 3 through 10 report deterministic 5-seed empirical benchmarks (seeds <code>11, 23, 37, 53, 71</code>, population standard deviation <code>ddof=0</code>) across PyTorch 2.x, Meta <code>DINOv2-S/14</code> (<code>Apache-2.0</code>), 3D <code>MuJoCo 4.2.0</code>, <code>pymunk</code> contact physics, and official Hugging Face <code>LeRobot</code> datasets including real physical <code>SO-101</code> 6-DoF dual-webcam recordings. Section 11 documents residual limitations.
+Following strict epistemic separation between formal verification and non-convex empirical deep learning, Section 2 summarizes all 17 kernel-checked Lean 4.36.0 theorems (compiled across 79 Lake jobs under <code>-DwarningAsError=true</code> with zero external Mathlib dependencies, zero <code>sorry</code> tokens, zero <code>native_decide</code> calls, and only core <code>propext</code> and <code>Quot.sound</code> axioms). Sections 3 through 11 report deterministic 5-seed empirical benchmarks (seeds <code>11, 23, 37, 53, 71</code>, population standard deviation <code>ddof=0</code>) across PyTorch 2.x, Meta <code>DINOv2-S/14</code> (<code>Apache-2.0</code>), 3D <code>MuJoCo 4.2.0</code>, <code>pymunk</code> contact physics, and official Hugging Face <code>LeRobot</code> datasets including in-domain and zero-shot simulated-to-real physical <code>SO-101</code> 6-DoF dual-webcam recordings. Section 12 documents residual limitations.
 </p>
 
-<h2>2. Machine-checked formal foundations (Lean 4.36.0, Theorems 1 to 16)</h2>
+<h2>2. Machine-checked formal foundations (Lean 4.36.0, Theorems 1 to 17)</h2>
 <p>
-Table 1 lists the 14 verified top-level Lean proof declarations covering Theorems 1 through 16 in <code>lean/declarations.tsv</code>, audited automatically in continuous integration by <code>scripts/verify_lean_zero_sorry.py</code>.
+Table 1 lists the 15 verified top-level Lean proof declarations covering Theorems 1 through 17 in <code>lean/declarations.tsv</code>, audited automatically in continuous integration by <code>scripts/verify_lean_zero_sorry.py</code>.
 </p>
 
 <table>
@@ -352,7 +420,7 @@ Table 1 lists the 14 verified top-level Lean proof declarations covering Theorem
   </tbody>
 </table>
 
-<h3>Key algebraic results added since v0.1.0 (Theorems 4 through 16)</h3>
+<h3>Key algebraic results added since v0.1.0 (Theorems 4 through 17)</h3>
 <ul>
   <li><strong>Identifiable block-sum drift diagnosis during hierarchical waypoint tracking (Theorems 4 and 5, <code>v0.2.0</code>):</strong> Inside any open dead-end pocket prior to wall contact, 1-step forward-inverse gates vanish and per-step inverse dynamics is unidentifiable under zero-sum perturbations <i>(a<sub>1</sub> + &delta;, a<sub>2</sub> - &delta;)</i>, whereas <i>k</i>-step action block-sums isolate physical force drift from visual OOD shifts.</li>
   <li><strong>Closed-manifold global cancellation (Theorem 6, <code>v0.3.0</code>):</strong> Around any periodic rotary cycle <i>h<sub>N</sub> = h<sub>0</sub></i> on <i>S<sup>1</sup></i>, global linear control Jacobians sum identically to zero, motivating multi-chart <code>AtlasGramReg</code>.</li>
@@ -364,6 +432,7 @@ Table 1 lists the 14 verified top-level Lean proof declarations covering Theorem
   <li><strong>Hierarchical Voronoi-witnessed subgoal planning &amp; slow-distractor macro immunity (Theorem 14, <code>v1.2.0</code>):</strong> Whenever uncontrollable background drift exceeds physical state persistence above the slow-feature threshold (<i>p<sub>bg</sub> &gt; p<sub>world</sub> &gt; &tau;<sub>slow</sub></i>), ambient slow-feature <code>H-JEPA</code> selects background drift whereas <i>U<sub>world</sub></i>-projected macro selection assigns <code>0</code> to <i>ker W<sub>H</sub></i> and selects the physical mode; across any barrier cut where no observed transition crosses (<code>NoTransitionCrossesBarrier</code>), no Voronoi-witnessed edge tunnels through the barrier; two-hop geodesic cost-to-go strictly descends at dead-end walls where greedy Euclidean distance stalls; and <i>U<sub>ctc</sub></i> goal projection eliminates goal ego-pose mismatch regret.</li>
   <li><strong>Multi-camera occlusion belief filtering &amp; object permanence in <i>U<sub>world</sub></i> (Theorem 15, <code>v1.3.0</code>):</strong> With dynamics prior precision <i>&tau;<sub>dyn</sub> &gt; 0</i> and auxiliary camera precision <i>&tau;<sub>2</sub> &gt; 0</i>: (1) unweighted two-camera summation incurs squared error <i>&ge; M<sup>2</sup> &gt; 0</i> under single-camera corruption <i>|&xi;<sub>1</sub>| &ge; M</i>; (2) gating <i>&tau;<sub>1</sub> = 0</i> makes the posterior numerator identically invariant to arbitrary <i>&xi;<sub>1</sub></i>; (3) active unoccluded camera 2 strictly contracts posterior error below open-loop drift <i>&varepsilon;<sub>dyn</sub> &ne; 0</i>; (4) under simultaneous dual blackout (<i>&tau;<sub>1</sub> = &tau;<sub>2</sub> = 0</i>) with <i>&varepsilon;<sub>dyn</sub><sup>2</sup> &lt; &xi;<sub>1</sub><sup>2</sup></i>, dynamics prior coasting strictly beats corrupted observation passthrough; and (5) <i>U<sub>world</sub></i>-projected velocity eliminates ambient background-change error <i>(b<sub>t</sub> - b<sub>prev</sub>)<sup>2</sup> &gt; 0</i>.</li>
   <li><strong>Complementary 3D stereo observability &amp; anisotropic directional-precision fusion (Theorem 16, <code>v1.4.0</code>):</strong> Across shared horizontal axis <i>w<sub>s</sub></i>, Camera-0 exclusive axis <i>w<sub>x</sub></i>, and Camera-0 foreshortened vertical depth/elevation axis <i>w<sub>z</sub></i> (<i>|w<sub>z</sub>| &ge; H<sub>z</sub> &gt; 0</i>): (1) slaving Camera 1 to Camera 0 (<code>v0.3.0</code>) incurs squared 3D depth error <i>w<sub>z</sub><sup>2</sup> &ge; H<sub>z</sub><sup>2</sup> &gt; 0</i>; (2) along shared <i>w<sub>s</sub></i> with training shading offset <i>&varepsilon; &gt; 0</i>, differential test glare <i>|L<sub>shift</sub>| &ge; K &varepsilon;</i> amplifies antisymmetric cross-camera mode energy by <i>&ge; K<sup>2</sup></i>, whereas action-controlled innovation on <i>(I - P<sub>h0</sub>) h<sub>1</sub></i> separates controlled elevation <i>(b<sub>z</sub> u)<sup>2</sup> &gt; 0</i> from static lighting offset innovation <i>(L<sub>shift</sub> - L<sub>shift</sub>)<sup>2</sup> = 0</i>; (3) isotropic scalar camera precision <i>&tau;<sub>0</sub> &gt; 0</i> induces strictly positive vertical shrinkage bias on foreshortened <i>y<sub>0,z</sub> = 0</i>, whereas anisotropic directional precision (<i>&tau;<sub>0,z</sub> = 0, &tau;<sub>1,x</sub> = 0</i>) achieves exact <code>0</code> clean 3D residual across <i>(w<sub>s</sub>, w<sub>x</sub>, w<sub>z</sub>)</i>; and (4) under Camera-0 blackout (<i>g<sub>0</sub> = 0</i>), arbitrary <i>(&xi;<sub>0,s</sub>, &xi;<sub>0,x</sub>, &xi;<sub>0,z</sub>)</i> vanishes identically across all 3 subspaces <i>(w<sub>s</sub>, w<sub>z</sub>, w<sub>x</sub>)</i>, Camera 1 contracts <i>w<sub>z</sub></i> below open-loop drift <i>&varepsilon;<sub>z</sub> &ne; 0</i>, causal prior <i>&tau;<sub>dyn</sub> &gt; 0</i> preserves exclusive <i>w<sub>x</sub></i> better than zero-collapse whenever <i>&varepsilon;<sub>x</sub><sup>2</sup> &lt; w<sub>x</sub><sup>2</sup></i>, and dual blackout (<i>g<sub>0</sub> = g<sub>1</sub> = 0</i>) preserves full 3D object permanence.</li>
+  <li><strong>Multi-task shared-actuator Gramian co-training &amp; zero-shot Sim-to-Wild nullspace invariance (Theorem 17, <code>v1.5.0</code>, discrete integer scalar model):</strong> Across <i>M &ge; 2</i> co-trained tasks sharing robot actuator gain (<i>b<sub>fine</sub> &ne; 0, u &ne; 0</i>): (1) when single-task scaled signal <code>SingleTaskFineJointScaledSignal</code> satisfies <i>N(b<sub>fine</sub> u)<sup>2</sup> &le; C<sub>wishart</sub> &lt; M &middot; N(b<sub>fine</sub> u)<sup>2</sup></i> (<i>C<sub>wishart</sub> &ge; 0</i>), single-task selection fails <code>WishartCaptured</code> whereas <i>M</i>-task <code>MultiTaskSharedActuatorScaledSignal</code> strictly satisfies <code>WishartCaptured</code>, while zero-gain nullspace modes (<i>b<sub>null</sub> = 0</i>) have zero pooled signal and fail <code>WishartCaptured</code> for all <i>M</i>; (2) by the integer parallelogram identity, every task-unconditioned integer action <i>&acirc;</i> across distinct goals <i>g<sub>1</sub> &ne; g<sub>2</sub></i> satisfies <i>0 &lt; (g<sub>1</sub> - g<sub>2</sub>)<sup>2</sup> &le; 2 &middot; <code>TaskBlindTwoTaskSqErr</code>(&acirc;, g<sub>1</sub>, g<sub>2</sub>)</i>, whereas <code>TaskIntentRoutedAction</code> achieves exact <code>0</code> error at <i>c<sub>task</sub> &isin; {{0, 1}}</i>; (3) <code>DigitalTwinFittedReadout</code> with non-zero background weight <i>c<sub>bg</sub> &ne; 0</i> achieves exact <code>0</code> error when <i>s<sub>real</sub> = s<sub>sim</sub></i> (Clean Digital-Twin Illusion) yet incurs squared error <i>&ge; (c<sub>bg</sub> &Delta;<sub>min</sub>)<sup>2</sup> &gt; 0</i> whenever <i>|s<sub>real</sub> - s<sub>sim</sub>| &ge; &Delta;<sub>min</sub> &gt; 0</i>, whereas gating coordinates through <code>WorldSubspaceCoordProject</code> (<code>SimToWildWorldProjectedReadout</code>, zeroing <i>g<sub>ctrl</sub> = 0 &and; g<sub>obs</sub> = 0</i>) yields exact <code>0</code> discrepancy for all <i>s<sub>real</sub></i> even when <i>c<sub>bg</sub> &ne; 0</i>; and (4) zero-innovation wrist backdrop sweeps (<i>0 &le; &tau;<sub>holo</sub></i>) fail <code>HolonomyInnovationKeep</code> and incur exact <code>0</code> error under <code>HolonomyFilteredWristReadout</code> (vs <i>(k<sub>wrist</sub>(&alpha;<sub>real</sub> - &alpha;<sub>sim</sub>)w<sub>arm</sub>)<sup>2</sup> &gt; 0</i> on <code>UnprunedWristSweepReadout</code>), while under <code>Head</code> blackout (<i>g<sub>head</sub> = 0</i>, noiseless active wrist observations <i>y<sub>lw</sub> = y<sub>rw</sub> = w<sub>ax</sub></i>, and symmetric <i>g<sub>lw</sub> &tau;<sub>lw</sub> + g<sub>rw</sub> &tau;<sub>rw</sub> &gt; 0</i>), <code>ThreeCamBeliefNumerator</code> is invariant to arbitrary <i>&xi;<sub>head</sub></i> and <code>ThreeCamScaledResidual</code> contracts strictly below open-loop drift <i>&varepsilon;<sub>dyn</sub> &ne; 0</i>.</li>
 </ul>
 
 <h2>3. Persistent-background escape and pretrained ViT adaptation (v0.4.0 &amp; v0.5.0)</h2>
@@ -680,11 +749,72 @@ To test true 3D spatial triangulation where no single camera can solve the task 
   <div class="fig-cap"><strong>Figure 12 (<code>v1.4.0</code> / <code>lerobot_policy_jepa_gramreg v0.4.0</code>, <i>n = 5</i> seeds, Theorem 16):</strong> Closed-loop 3D <code>MuJoCo 4.2.0</code> 6-DoF articulated-arm spatial reach across Clean 3D Stereo, Full 3D <code>RoboWild</code>, Single-Camera Blackouts, and Simultaneous Dual-Camera Blackout.</div>
 </div>
 
-<h2>11. Limitations and residual scope</h2>
+<h2>11. Multi-task shared-actuator co-training and zero-shot Sim-to-Wild transfer (v1.5.0, Theorem 17)</h2>
+<p>
+Recent multi-task world-action demonstrations (such as Sun et al.'s action-blind <code>SADL</code> supply-demand geometry, <code>arXiv:2611.21596</code>, paired with <code>INTACT</code>-style search-free flow action heads, <code>arXiv:2607.26056</code>) show that co-training across several tasks in a clean digital twin improves few-shot robot sample efficiency, yet leave two structural vulnerabilities open when moving from matched clean white cloth to unstructured physical desks (<code>Sim-to-Wild</code>): (a) action-blind log-determinant supply-demand matching rewards full-rank covariance across all visual channels, preserving simulated white-table colours, wall textures, and shaders that shift abruptly on real desks; and (b) single-task slices lose subtle wrist/gripper modes below the Marchenko-Pastur Wishart noise edge while naive cross-task pooling dilutes task-specific passive objects by <i>1 / M</i>.
+</p>
+<p>
+<code>MultiTaskSharedActuatorGramReg</code> and <code>infer_multitask_world_subspace</code> (<code>jepa-gramreg v1.5.0</code>, <code>lerobot_policy_jepa_gramreg v0.5.0</code>, Theorem 17) center per-task static fixture offsets to pool all <i>M &middot; N</i> transitions for the shared robot Controllability Gramian <i>W<sub>SNR</sub><sup>shared</sup></i>, extract undiluted per-task passive objects (and per-task 3D stereo target elevations) via a Tracy-Widom <i>&radic;(log M)</i>-guarded Wachter union <i>U<sub>world</sub> = U<sub>ctrl</sub><sup>shared</sup> &oplus; orth(&cup;<sub>m</sub> U<sub>obj</sub><sup>(m)</sup>)</i>, route continuous multi-task execution via multiplicative task-intent gating (<code>set_task_index(m)</code>), and quench simulated table/wall/glare nullspaces.
+</p>
+
+<h3>11.1 Strict zero-shot MuJoCo 4.2.0 digital twin to real physical SO-101 hardware (0 real training frames)</h3>
+<p>
+Table 6 and Figure 13 evaluate strict zero-shot <code>Sim-to-Real</code> transfer: all 5 policies train <strong>100% inside a kinematically calibrated <code>MuJoCo 4.2.0</code> <code>SO-101</code> digital twin</strong> (<code>0</code> real training frames, <code>0</code> real stem warm-start frames, <code>0</code> real action statistics; the 4 co-trained methods <code>ACT</code>, <code>Diffusion</code>, <code>SADL-JEPA</code>, and <code>v0.5.0</code> train for <code>520</code> steps on identical <code>140</code> simulated 3-task episodes = <code>10</code> few-shot Task-0 Pick-and-Place episodes + <code>65</code> Task-1 Elevation + <code>65</code> Task-2 Push-Align shared-actuator episodes with identical <code>50%</code> Task-0 / <code>50%</code> auxiliary minibatch sampling, while <code>v0.4.0 1-Task</code> trains for <code>520</code> steps on the <code>10</code> Task-0 episodes to isolate Theorem 17.1 shared-actuator pooling) and evaluate zero-shot on real physical <code>lerobot/svla_so101_pickplace</code> dual-webcam footage (which includes a real warm-gray desk and an unseen brown Amazon cardboard box in the side webcam background). Across 5 seeds, <code>v0.5.0</code> stabilizes passive object discovery (<code>(6up+2side)+1..3mt_obj</code> vs <code>(6up+2side)+0..8obj</code> on 10-episode <code>v0.4.0</code>), beats co-trained <code>SADL-JEPA</code> across every regime (Clean <code>27.67%</code> vs <code>17.48%</code> on <code>5/5</code> seeds, Shift <code>25.23%</code> vs <code>23.98%</code>, Overhead Blackout <code>25.10%</code> vs <code>17.29%</code> on <code>5/5</code> seeds), and ranks <strong><code>#1</code> overall across all 5 policies</strong> on Side Webcam Blackout (<code>27.38%</code>, <code>#1</code> on <code>3/5</code> seeds), Simultaneous Dual-Webcam Blackout (<code>27.48% &plusmn; 1.91%</code>, <code>#1</code> on <code>3/5</code> seeds), 5-seed mean non-blackout Real Room-Shift Nuisance (<code>60.39% &plusmn; 20.50%</code>, <code>#1</code> on <code>2/5</code> seeds <code>[11, 23]</code>, tying <code>SADL-JEPA</code> <code>63.76% &plusmn; 11.06%</code> on <code>2/5</code> seeds <code>[37, 71]</code> with <code>v0.4.0</code> <code>72.81%</code> winning <code>1/5</code> seed <code>[53]</code>, vs <code>99.37%</code> <code>ACT</code> and <code>100.00%</code> <code>Diffusion</code>), and Real Blackout Nuisance (<code>52.48% &plusmn; 24.58%</code>, strict lowest on <code>4/5</code> seeds vs <code>79.23%</code> <code>v0.4.0</code> and <code>100.00%</code> baselines). On the paired identical-pose simulated <code>MuJoCo</code> walnut-table/wall/glare swap (<code>sim_table_swap_latent_nuisance_pct</code>), <code>DiffusionPolicy</code> scores <code>88.20% &plusmn; 22.63%</code> vs <code>v0.5.0</code> <code>89.93% &plusmn; 14.39%</code> (hitting the <code>100.0%</code> cap on <code>3/5</code> seeds because <code>primary_clean_keypoint_filter=False</code> on <code>SO-101</code> leaves Camera-0 desk-highlight keypoints unfiltered under full-table RGB shifts), <code>ACT</code> <code>96.63%</code>, <code>v0.4.0</code> <code>99.78%</code>, and <code>SADL-JEPA</code> <code>100.00%</code>. Single-task specialist <code>v0.4.0</code> leads Task-0 Clean (<code>31.16%</code>), Shift (<code>29.29%</code>), and Overhead Blackout mean (<code>26.87%</code> via a <code>40.32%</code> Seed-37 spike while <code>v0.5.0</code> beats <code>v0.4.0</code> on <code>3/5</code> Overhead Blackout seeds at <code>2.83x</code> lower SD), and <code>ACT</code>/<code>Diffusion</code> achieve lower degree MAE across misses (<code>24.25d-27.89d</code> vs <code>v0.5.0</code> <code>27.24d-30.34d</code>). Methodological disclosure (Sections 11.1 &amp; 11.2): <code>v0.4.0</code> and <code>v0.5.0</code> use <code>belief_camera_dropout_prob=0.30</code>, 3-frame (<code>prev+curr+next</code>) windows, and split projector/head LRs (<code>1.8e-2</code>/<code>3.4e-3</code> in 11.1; <code>1.6e-2</code>/<code>4.0e-3</code> in 11.2), whereas <code>SADL-JEPA</code> uses 2-frame transitions (<code>z1.detach()</code>, uniform LR, <code>0%</code> camera-dropout augmentation) on the shared dome/glare-warm-started <code>LocalRetinaContrastNorm</code> stems and <code>ACT</code>/<code>Diffusion</code> train 1-frame <code>ResNet18</code> backbones end-to-end (<code>[0.85, 1.15]</code> WB jitter, <code>0%</code> camera-dropout augmentation); thus blackout gains vs <code>ACT</code>/<code>Diffusion</code>/<code>SADL</code> reflect the combined precision-gated belief + <code>0.30</code> camera-dropout system, whereas <code>v0.5.0</code> vs <code>v0.4.0</code> isolates Theorem 17 under matched settings.
+</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>Zero-Shot <code>MuJoCo -&gt; Real SO-101</code> Policy (<i>n = 5</i> seeds, <code>0</code> real train frames)</th>
+      <th>Clean Real<br/>(<code>&lt;18d</code> / MAE)</th>
+      <th>Real Light + Glare<br/>Shift (<code>&lt;18d</code> / MAE)</th>
+      <th>Real Overhead<br/>Blackout (<code>&lt;18d</code> / MAE)</th>
+      <th>Real Side<br/>Blackout (<code>&lt;18d</code>)</th>
+      <th>Real Dual<br/>Blackout (<code>&lt;18d</code>)</th>
+      <th>Real Blackout<br/>Nuisance (&darr;)</th>
+    </tr>
+  </thead>
+  <tbody>
+    {s2r15_table_html}
+  </tbody>
+</table>
+
+<div class="fig">
+  <img src="{img_c20}" alt="v1.5.0 Zero-shot MuJoCo Sim to Real physical SO-101 hardware benchmark" />
+  <div class="fig-cap"><strong>Figure 13 (<code>v1.5.0</code> / <code>lerobot_policy_jepa_gramreg v0.5.0</code>, <i>n = 5</i> seeds, Theorem 17):</strong> Strict zero-shot <code>MuJoCo 4.2.0 Sim -&gt; Real Physical SO-101</code> dual-webcam hardware validation (<code>0</code> real training frames) across Clean Real, Room Lighting/Glare Shift, Single-Webcam Blackouts, and Simultaneous Dual-Webcam Blackout.</div>
+</div>
+
+<h3>11.2 Three-camera (Head + Dual Wrist) uncut 3-task continuous Sim-to-Wild execution</h3>
+<p>
+Table 7 and Figure 14 evaluate a single unified 3-camera (<code>Head + Left Wrist + Right Wrist</code>) policy trained strictly on a Clean White Digital-Twin Table (<code>80</code> demos/task = <code>2,400</code> transitions; unsupervised 3-camera <code>LocalRetinaContrastNorm</code> stem warm-started on unlabeled white-table frames under generic <code>[0.55, 1.35]</code> white-balance, <code>[0.35, 1.20]</code> exposure, and Gaussian dome jitter, shared identically across <code>SADL-JEPA</code>, <code>v0.4.0 3x</code>, and <code>v0.5.0</code>) across uncut 45-step (<code>15</code> steps/task &times; <code>3</code> tasks across <code>8</code> chains/seed = <code>24</code> task trials/seed, <code>120</code> 3D task trials over 5 seeds) closed-loop episodes (<code>Task 0: Emerald Block -&gt; Task 1: Gold Upright Holder 3D Z -&gt; Task 2: Cyan Target Slot</code>, <code>&lt; 4.0 cm</code> 3D docking; single-task <code>v0.4.0 3x</code> trains three separate single-task models at <code>3 &times; 320 = 960</code> total steps at batch size <code>96</code> vs <code>720</code> steps at batch size <code>128</code> on the single unified <code>1x</code> co-trained policies). Action-blind <code>SADL-JEPA</code> reproduces Theorem 17.3's Clean Digital-Twin Illusion (<code>90.83%</code> per-task / <code>75.00%</code> uncut 3-task chain on Clean White Table, then dropping <code>-35.83 pp</code> to <code>55.00%</code> on White-to-Dark-Wood Table Swap, <code>-40.83 pp</code> to <code>50.00%</code> / <code>7.50%</code> chain on Full <code>Sim-to-Wild</code>, and <code>-74.16 pp</code> to <code>16.67%</code> under <code>Head</code>-Camera Blackout), whereas unified <code>1x</code> <code>v0.5.0</code> auto-discovers exact <code>(3head+7wrist)+7mt_obj=17</code> rank on <code>5/5</code> seeds, retains <code>63.33% -&gt; 62.50%</code> (<code>-0.83 pp</code>) to rank <strong><code>#1</code> overall on White-to-Dark-Wood Table Swap (<code>62.50%</code>, <code>4.10 cm</code> <code>#1</code> error)</strong> and <strong><code>#1</code> overall on Full <code>Sim-to-Wild</code> (<code>59.17%</code>, tied <code>#1</code> <code>4.20 cm</code> error; <code>v0.4 3x</code> leads Full-Wild 3-chain <code>17.50%</code> vs <code>10.00%</code> <code>v0.5 1x</code> and <code>7.50%</code> <code>SADL 1x</code>)</strong>, and lifts <code>Head</code>-Camera Blackout <code>1.90x</code> over <code>SADL-JEPA</code> (<code>31.67%</code> vs <code>16.67%</code>, winning or tying <code>5/5</code> seeds vs <code>SADL</code> and matching <code>3x</code> separate <code>v0.4.0</code> models <code>33.33%</code> with one <code>1x</code> checkpoint).
+</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>3-Camera Uncut 3-Task Policy (<i>n = 5</i> seeds)</th>
+      <th>Clean White Sim<br/>(Task / 3-Chain)</th>
+      <th>White-&gt;Dark Wood<br/>Table Swap (Task / Chain)</th>
+      <th>Full <code>Sim-to-Wild</code><br/>(Task / 3-Chain)</th>
+      <th><code>Head</code> Blackout +<br/>Wild (Task <code>&lt;4cm</code>)</th>
+      <th>Full Wild 3D<br/>Error (&darr;)</th>
+    </tr>
+  </thead>
+  <tbody>
+    {mt3_table_html}
+  </tbody>
+</table>
+
+<div class="fig">
+  <img src="{img_c21}" alt="v1.5.0 3-camera Head and Dual Wrist continuous 3-task Sim-to-Wild benchmark" />
+  <div class="fig-cap"><strong>Figure 14 (<code>v1.5.0</code> / <code>lerobot_policy_jepa_gramreg v0.5.0</code>, <i>n = 5</i> seeds, Theorem 17):</strong> Three-camera (<code>Head + Left Wrist + Right Wrist</code>) continuous uncut 3-task closed-loop manipulation across Clean White Digital Twin, White-to-Dark-Wood Table Swap, Full <code>Sim-to-Wild</code>, and <code>Head</code>-Camera Blackout.</div>
+</div>
+
+<h2>12. Limitations and residual scope</h2>
 <ol>
   <li><strong>Small-sample 14-DoF bimanual <code>ALOHA</code> covariance variance:</strong> On 10-episode <code>lerobot/aloha_sim_insertion_human_image</code>, empirical <code>24x24</code> covariance noise leaves <code>v0.9.0</code> <code>2.6 pp</code> behind unquenched <code>Spotlight + SIGReg + IDM</code> on 1-step Top-1 retrieval (<code>22.8%</code> vs <code>25.4%</code>) while achieving lower background nuisance (<code>7.6%</code> vs <code>9.4%</code>); live closed-loop bimanual <code>gym-aloha</code> / ViperX hardware execution remains future work beyond our single-arm 6-DoF physical <code>SO-101</code> and live 3D <code>MuJoCo 4.2.0</code> 6-DoF evaluations.</li>
   <li><strong>Open-loop action chunks vs multi-step contact MPC on multi-leg detours:</strong> In <code>v1.1.0</code> Benchmark B (off-axis random-play <code>PushT</code>) and <code>v1.2.0</code> Benchmark 2B (4-leg non-prehensile visual barrier puck-detour), reactive action-chunk execution without online multi-step contact trajectory optimization accumulates lateral re-flanking drift across sequential contact legs.</li>
-  <li><strong>Held-out real hardware video trajectories vs live physical servo grasping &amp; formal-empirical boundary:</strong> Section 10.1 evaluates episode-disjoint real physical <code>SO-101</code> dual-webcam recordings (<code>lerobot/svla_so101_pickplace</code>) under Clean, OOD Room-Shift, and USB Webcam Blackout perturbations alongside a live dual-USB-webcam dry-run inference script; measuring end-to-end physical grasp completion rates on live actuated servos across varied objects requires physical benchtop trials. Finally, our 16 Lean 4.36.0 theorems verify exact algebraic, spectral, graph-cut, and posterior-precision properties rather than global convergence of non-convex neural network training under AdamW.</li>
+  <li><strong>Held-out real hardware video trajectories &amp; zero-shot kinematic gap vs live physical servo grasping:</strong> Sections 10.1 and 11.1 evaluate in-domain and zero-shot simulated-to-real physical <code>SO-101</code> dual-webcam recordings (<code>lerobot/svla_so101_pickplace</code>) under Clean, OOD Room-Shift, and USB Webcam Blackout perturbations alongside a live dual-USB-webcam dry-run inference script; because CAD approximations and unmodeled real servo friction separate our zero-shot <code>MuJoCo</code> digital twin (<code>&lt; 18 deg</code> precision) from in-domain real training (<code>&lt; 8 deg</code> precision), measuring end-to-end physical grasp completion rates on live actuated servos across varied objects requires physical benchtop trials. Finally, our 17 Lean 4.36.0 theorems verify exact algebraic, spectral, graph-cut, parallelogram-regret, and posterior-precision properties rather than global convergence of non-convex neural network training under AdamW.</li>
 </ol>
 
 <h2>References</h2>
@@ -726,7 +856,7 @@ To test true 3D spatial triangulation where no single camera can solve the task 
   <li>Schonemann, P. H. (1966). A Generalized Solution of the Orthogonal Procrustes Problem. <i>Psychometrika</i>, 31(1), 1-10.</li>
   <li>Shen, H., Liu, X., Jiang, Y., et al., &amp; Tao, Q. (2026). LiND-JEPA: Structured Linear-Nonlinear Dynamics for Latent World Models. Preprint, arXiv:2611.40543.</li>
   <li>Sobal, V., LeCun, Y., Ballas, N., et al. (2025). PLDM: Planning with Latent Dynamics Models (arXiv:2502.14819); and Terver, B., Yang, T.-Y., Ponce, J., Bardes, A., &amp; LeCun, Y. (2025). jepa-wms (arXiv:2512.24497).</li>
-  <li>Sun, J., Feng, Y., Liu, M., Xu, H., Ye, L., Han, Z., Bai, H., Zhang, Y., Zhao, H., &amp; Zhang, G. (2026). SADL: On the Demand-Supply Geometry of Representation Collapse. <i>ICLR 2027</i> (arXiv:2611.21596).</li>
+  <li>Sun, J., Feng, Y., Liu, M., Xu, H., Ye, L., Han, Z., Bai, H., Zhang, Y., Zhao, H., &amp; Zhang, G. (2026). SADL: On the Demand-Supply Geometry of Representation Collapse (<i>ICLR 2027</i>, arXiv:2611.21596); and Sun, J., et al. (2026). INTACT / INTACT-Zero: Interaction-Aware Latent World-Action Modeling (arXiv:2607.26056; <code>roboparty.github.io/INTACT-Zero</code>).</li>
   <li>Tassa, Y., Doron, Y., Muldal, A., Erez, T., Li, Y., et al., &amp; Riedmiller, M. (2018). DeepMind Control Suite. Technical Report, arXiv:1801.00690.</li>
   <li>Terver, B., Balestriero, R., Dervishi, M., Fan, D., Garrido, Q., et al., LeCun, Y., &amp; Bar, A. (2026). EB-JEPA: A Lightweight Library for Energy-Based JEPAs. Preprint, arXiv:2602.03604.</li>
   <li>Tian, H., Wen, C.-Y., &amp; Li, S. (2026). Round-Trip Check for Latent World Models. Preprint, arXiv:2611.27124.</li>
@@ -757,7 +887,7 @@ def compile_pdf(out_pdf: Path = OUT_PDF) -> dict[str, object]:
     browser = _find_browser()
 
     with tempfile.TemporaryDirectory() as td:
-        html_path = Path(td) / "paper2_v14.html"
+        html_path = Path(td) / "paper2_v15.html"
         html_path.write_text(html, encoding="utf-8")
         file_uri = html_path.resolve().as_uri()
         subprocess.run(

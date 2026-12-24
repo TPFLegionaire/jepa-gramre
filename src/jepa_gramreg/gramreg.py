@@ -1124,6 +1124,7 @@ class ContactTransitiveGramReg(nn.Module):
         h_t: Tensor | None = None,
         h_next: Tensor | None = None,
         obs_targets: Tensor | None = None,
+        update_window: bool = True,
         return_diagnostics: bool = False,
     ) -> Tensor | tuple[Tensor, ContactTransitiveGramRegDiagnostics]:
         use_h_win = (
@@ -1137,7 +1138,19 @@ class ContactTransitiveGramReg(nn.Module):
         win_0 = h_t if use_h_win else z_t
         win_1 = h_next if use_h_win else z_next
         assert win_0 is not None and win_1 is not None
-        ref_tr = self._update_and_get_window(win_0, a_t, win_1) if obs_targets is None else None
+        if obs_targets is not None:
+            ref_tr = None
+        elif update_window:
+            ref_tr = self._update_and_get_window(win_0, a_t, win_1)
+        elif (
+            self.window_size > 0
+            and self._buf_z0 is not None
+            and self._buf_u0 is not None
+            and self._buf_z1 is not None
+        ):
+            ref_tr = (self._buf_z0, self._buf_u0, self._buf_z1)
+        else:
+            ref_tr = None
         quench_active = True
         if ref_tr is not None and self.window_size > 0:
             warmup_target = min(self.window_size, 256)

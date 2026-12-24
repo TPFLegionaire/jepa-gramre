@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "jepa-gramreg"
-version = "1.4.0"
-description = "Contact-transitive & Kalman minimal-realization JEPA spectral regularization, complementary 3D stereo & multi-camera occlusion belief filtering, H-JEPA Voronoi subgoal planning, subspace flow, and LeRobot world models."
+version = "1.5.0"
+description = "Multi-task shared-actuator Sim-to-Wild & contact-transitive JEPA spectral regularization, complementary 3D stereo & multi-camera occlusion belief filtering, H-JEPA Voronoi subgoal planning, subspace flow, and LeRobot world models."
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.10"

@@ -71,6 +71,13 @@ from jepa_gramreg.lerobot import (
     extract_lerobot_transition_batch,
     resolve_lerobot_image_key,
 )
+from jepa_gramreg.multitask import (
+    MultiTaskGramRegDiagnostics,
+    MultiTaskSharedActuatorGramReg,
+    MultiTaskSubspaceDiagnostics,
+    infer_multitask_world_subspace,
+    multitask_sim2wild_gramreg_loss,
+)
 from jepa_gramreg.numerics import (
     ActionExcitationDiagnostics,
     RiccatiResult,
@@ -98,7 +105,7 @@ from jepa_gramreg.subspace_flow import (
     infer_kalman_task_subspace,
 )
 
-__version__ = "1.4.0"
+__version__ = "1.5.0"
 
 __all__ = [
     "__version__",
@@ -138,6 +145,9 @@ __all__ = [
     "LeRobotWorldModelOutput",
     "LocalChartLQRAtlas",
     "LocalRetinaContrastNorm",
+    "MultiTaskGramRegDiagnostics",
+    "MultiTaskSharedActuatorGramReg",
+    "MultiTaskSubspaceDiagnostics",
     "NullspaceGramianAdapter",
     "PretrainedViTGramRegAdapter",
     "ProcrustesSubspaceAnchor",
@@ -171,8 +181,10 @@ __all__ = [
     "infer_contact_transitive_subspace",
     "infer_controllable_subspace",
     "infer_kalman_task_subspace",
+    "infer_multitask_world_subspace",
     "kalman_minimal_gramreg_loss",
     "ledoit_wolf_covariance",
+    "multitask_sim2wild_gramreg_loss",
     "require_upstream_license_opt_in",
     "resolve_lerobot_image_key",
     "safe_symmetric_eigh",

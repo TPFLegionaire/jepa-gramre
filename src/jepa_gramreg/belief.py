@@ -220,6 +220,7 @@ def infer_complementary_stereo_subspace(
     snr_safety: float = 1.05,
     include_observability: bool = True,
     obs_mp_safety: float = 1.45,
+    task_ids: Tensor | None = None,
 ) -> tuple[Tensor, Tensor, ComplementaryStereoDiagnostics]:
     """Infer an orthonormal basis `U_comp [F_aux, d_comp]` on Auxiliary Camera features for `U_{aux \\ primary}`.
 
@@ -250,6 +251,14 @@ def infer_complementary_stereo_subspace(
 
     orig_dt = h_aux_t.dtype if h_aux_t.dtype.is_floating_point else torch.float32
     dev = h_aux_t.device
+    if task_ids is not None:
+        tid_check = task_ids.reshape(-1)
+        if int(tid_check.shape[0]) != n_rows:
+            raise ValueError(
+                f"task_ids length {int(tid_check.shape[0])} must match transition rows {n_rows}."
+            )
+        if tid_check.numel() > 0 and bool((tid_check < 0).any().item()):
+            raise ValueError("task_ids must be non-negative integers (>= 0).")
     cap = max(0, min(int(max_complementary_dim), d_aux))
     if cap == 0 or n_rows < max(16, int(a_t.shape[1]) + 4):
         empty_u = torch.zeros((d_aux, 0), device=dev, dtype=orig_dt)
@@ -455,66 +464,111 @@ def infer_complementary_stereo_subspace(
                     known_parts.append(x02 - x02.mean(dim=0, keepdim=True))
                 s_known = torch.cat(known_parts, dim=1)
                 k_kn = int(s_known.shape[1])
-                gram_kn = (s_known.T @ s_known) * scale_n + 1.0e-3 * torch.eye(k_kn, device=dev, dtype=torch.float64)
 
-                q_perp0 = r1 @ u_perp
-                q_res0 = q_perp0 - s_known @ torch.linalg.solve(gram_kn, (s_known.T @ q_perp0) * scale_n)
-                q_res0 = q_res0 - q_res0.mean(dim=0, keepdim=True)
-                a_res = act_c - s_known @ torch.linalg.solve(gram_kn, (s_known.T @ act_c) * scale_n)
-                a_res = a_res - a_res.mean(dim=0, keepdim=True)
+                tids_norm: Tensor | None = None
+                uniq_t: list[int] = [0]
+                if task_ids is not None and int(task_ids.numel()) == n_rows:
+                    tids_norm = task_ids.reshape(-1).to(device=dev, dtype=torch.long)
+                    u_list = [int(v) for v in torch.unique(tids_norm, sorted=True).tolist()]
+                    valid_u = [v for v in u_list if int((tids_norm == v).sum().item()) >= 32]
+                    if len(valid_u) >= 2:
+                        uniq_t = valid_u
+                    else:
+                        tids_norm = None
 
-                cov_a = (a_res.T @ a_res) * scale_n
-                ev_a, vc_a = torch.linalg.eigh(0.5 * (cov_a + cov_a.T))
-                ev_a_max = float(ev_a.max().item()) if ev_a.numel() > 0 else 0.0
-                act_a = ev_a > max(1.0e-6, 0.03 * ev_a_max)
-                p_eff = int(act_a.sum().item())
+                m_union = len(uniq_t)
+                union_pad = 0.30 * math.sqrt(max(0.0, math.log(float(m_union)))) if m_union >= 2 else 0.0
+                cand_obs_vecs: list[tuple[float, Tensor]] = []
 
-                cov_q = (q_res0.T @ q_res0) * scale_n
-                ev_q, vc_q = torch.linalg.eigh(0.5 * (cov_q + cov_q.T))
-                ev_q_max = float(ev_q.max().item()) if ev_q.numel() > 0 else 0.0
+                for t_val in uniq_t:
+                    if tids_norm is None:
+                        s_kn_m = s_known
+                        r1_m = r1
+                        act_m = act_c
+                    else:
+                        m_mask = tids_norm == t_val
+                        s_kn_m = s_known[m_mask]
+                        r1_m = r1[m_mask]
+                        act_m = act_c[m_mask]
+                    n_m = int(r1_m.shape[0])
+                    sc_m = 1.0 / float(max(n_m, 1))
+                    s_kn_mc = s_kn_m - s_kn_m.mean(dim=0, keepdim=True)
+                    gram_kn = (s_kn_mc.T @ s_kn_mc) * sc_m + 1.0e-3 * torch.eye(k_kn, device=dev, dtype=torch.float64)
 
-                if p_eff > 0 and ev_q_max > 1.0e-5:
-                    a_white = (a_res @ vc_a[:, act_a]) / torch.sqrt(torch.clamp(ev_a[act_a], min=1.0e-8)).unsqueeze(0)
-                    floor_q = max(1.0e-3, 0.02 * ev_q_max)
-                    gate_q = torch.clamp(ev_q / max(floor_q, 1.0e-12), min=0.0, max=1.0)
-                    inv_sq_q = gate_q / torch.sqrt(torch.clamp(ev_q, min=floor_q))
-                    mq_inv_sqrt = (vc_q * inv_sq_q.unsqueeze(0)) @ vc_q.T
-                    q_white = q_res0 @ mq_inv_sqrt
+                    q_perp0 = r1_m @ u_perp
+                    q_perp0 = q_perp0 - q_perp0.mean(dim=0, keepdim=True)
+                    q_res0 = q_perp0 - s_kn_mc @ torch.linalg.solve(gram_kn, (s_kn_mc.T @ q_perp0) * sc_m)
+                    q_res0 = q_res0 - q_res0.mean(dim=0, keepdim=True)
+                    act_mc = act_m - act_m.mean(dim=0, keepdim=True)
+                    a_res = act_mc - s_kn_mc @ torch.linalg.solve(gram_kn, (s_kn_mc.T @ act_mc) * sc_m)
+                    a_res = a_res - a_res.mean(dim=0, keepdim=True)
 
-                    g_qa = (q_white.T @ a_white) * scale_n
-                    o_mat = g_qa @ g_qa.T
-                    r2_asc, vo_asc = torch.linalg.eigh(0.5 * (o_mat + o_mat.T))
-                    r2_desc = torch.clamp(torch.flip(r2_asc, dims=[0]), min=0.0, max=1.0)
-                    vo_desc = torch.flip(vo_asc, dims=[1])
+                    cov_a = (a_res.T @ a_res) * sc_m
+                    ev_a, vc_a = torch.linalg.eigh(0.5 * (cov_a + cov_a.T))
+                    ev_a_max = float(ev_a.max().item()) if ev_a.numel() > 0 else 0.0
+                    act_a = ev_a > max(1.0e-6, 0.03 * ev_a_max)
+                    p_eff = int(act_a.sum().item())
 
-                    n_eff = max(float(n_rows - min(k_kn, n_rows // 2)), 24.0)
-                    mp_obs_base = ((math.sqrt(float(d_rem)) + math.sqrt(float(p_eff))) ** 2) / n_eff
-                    mp_obs_thresh = min(0.85, max(0.055, float(obs_mp_safety) * mp_obs_base))
+                    cov_q = (q_res0.T @ q_res0) * sc_m
+                    ev_q, vc_q = torch.linalg.eigh(0.5 * (cov_q + cov_q.T))
+                    ev_q_max = float(ev_q.max().item()) if ev_q.numel() > 0 else 0.0
 
-                    for j_o in range(min(d_rem, int(r2_desc.shape[0]))):
-                        r2_oj = float(r2_desc[j_o].item())
-                        if r2_oj <= mp_obs_thresh:
-                            break
-                        uj_raw = u_perp @ (mq_inv_sqrt @ vo_desc[:, j_o])
-                        uj_norm = float(uj_raw.norm().item())
-                        if uj_norm <= 1.0e-8:
-                            continue
-                        uj_o = uj_raw / uj_norm
-                        qo0 = r1 @ uj_o
-                        qo1 = r1_n @ uj_o
-                        var_res_o = float(qo0.square().mean().item())
-                        var_tot_o = float((y1 @ uj_o).square().mean().item())
-                        ratio_o = var_res_o / max(var_tot_o, 1.0e-12)
-                        qo0_c = qo0 - qo0.mean()
-                        qo1_c = qo1 - qo1.mean()
-                        den_po = float((qo0_c.square().sum() * qo1_c.square().sum()).item()) + 1.0e-12
-                        persist_r2 = float((qo0_c * qo1_c).sum().item() ** 2) / den_po
-                        if var_res_o >= 1.0e-5 and ratio_o >= float(min_complementary_var_ratio) and persist_r2 >= 0.35:
-                            kept_cols.append(uj_o)
-                            kept_snrs.append(r2_oj)
-                            kept_ratios.append(ratio_o)
-                            if len(kept_cols) >= cap:
+                    if p_eff > 0 and ev_q_max > 1.0e-5:
+                        a_white = (a_res @ vc_a[:, act_a]) / torch.sqrt(torch.clamp(ev_a[act_a], min=1.0e-8)).unsqueeze(0)
+                        floor_q = max(1.0e-3, 0.02 * ev_q_max)
+                        gate_q = torch.clamp(ev_q / max(floor_q, 1.0e-12), min=0.0, max=1.0)
+                        inv_sq_q = gate_q / torch.sqrt(torch.clamp(ev_q, min=floor_q))
+                        mq_inv_sqrt = (vc_q * inv_sq_q.unsqueeze(0)) @ vc_q.T
+                        q_white = q_res0 @ mq_inv_sqrt
+
+                        g_qa = (q_white.T @ a_white) * sc_m
+                        o_mat = g_qa @ g_qa.T
+                        r2_asc, vo_asc = torch.linalg.eigh(0.5 * (o_mat + o_mat.T))
+                        r2_desc = torch.clamp(torch.flip(r2_asc, dims=[0]), min=0.0, max=1.0)
+                        vo_desc = torch.flip(vo_asc, dims=[1])
+
+                        n_eff = max(float(n_m - min(k_kn, n_m // 2)), 24.0)
+                        mp_obs_base = ((math.sqrt(float(d_rem)) + math.sqrt(float(p_eff)) + union_pad) ** 2) / n_eff
+                        mp_obs_thresh = min(0.85, max(0.055, float(obs_mp_safety) * mp_obs_base))
+
+                        for j_o in range(min(d_rem, int(r2_desc.shape[0]))):
+                            r2_oj = float(r2_desc[j_o].item())
+                            if r2_oj <= mp_obs_thresh:
                                 break
+                            uj_raw = u_perp @ (mq_inv_sqrt @ vo_desc[:, j_o])
+                            uj_norm = float(uj_raw.norm().item())
+                            if uj_norm > 1.0e-8:
+                                cand_obs_vecs.append((r2_oj, uj_raw / uj_norm))
+
+                if m_union >= 2:
+                    cand_obs_vecs.sort(key=lambda item: item[0], reverse=True)
+
+                for r2_oj, uj_cand in cand_obs_vecs:
+                    if len(kept_cols) >= cap:
+                        break
+                    uj_o = uj_cand
+                    if kept_cols:
+                        u_existing, _ = torch.linalg.qr(torch.stack(kept_cols, dim=1))
+                        uj_orth = uj_o - u_existing @ (u_existing.T @ uj_o)
+                        orth_norm = float(uj_orth.norm().item())
+                        if orth_norm < (0.35 if m_union >= 2 else 1.0e-6):
+                            continue
+                        uj_o = uj_orth / orth_norm
+                    qo0 = r1 @ uj_o
+                    qo1 = r1_n @ uj_o
+                    var_res_o = float(qo0.square().mean().item())
+                    var_tot_o = float((y1 @ uj_o).square().mean().item())
+                    ratio_o = var_res_o / max(var_tot_o, 1.0e-12)
+                    qo0_c = qo0 - qo0.mean()
+                    qo1_c = qo1 - qo1.mean()
+                    den_po = float((qo0_c.square().sum() * qo1_c.square().sum()).item()) + 1.0e-12
+                    persist_r2 = float((qo0_c * qo1_c).sum().item() ** 2) / den_po
+                    if var_res_o >= 1.0e-5 and ratio_o >= float(min_complementary_var_ratio) and persist_r2 >= 0.35:
+                        kept_cols.append(uj_o)
+                        kept_snrs.append(r2_oj)
+                        kept_ratios.append(ratio_o)
+                        if len(kept_cols) >= cap:
+                            break
 
         if not kept_cols:
             empty_u = torch.zeros((d_aux, 0), device=dev, dtype=orig_dt)

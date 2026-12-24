@@ -1,4 +1,4 @@
-"""Interactive 4-tab Gradio / Hugging Face Space application for `jepa-gramreg` (v1.4.0+).
+"""Interactive 4-tab Gradio / Hugging Face Space application for `jepa-gramreg` (v1.5.0+).
 
 Allows researchers and practitioners to:
   1. Render live video-distracted 3D MuJoCo (`dm_control`, when installed locally) or 2D rigid-body
@@ -32,6 +32,7 @@ from jepa_gramreg import (
     HierarchicalGramianPlanner,
     KalmanMinimalGramReg,
     KalmanWorldBeliefFilter,
+    MultiTaskSharedActuatorGramReg,
     SupplyCoupledBalancedGramReg,
     compute_gramian_spectrum_fast,
     estimate_linear_dynamics_ridge,
@@ -39,6 +40,7 @@ from jepa_gramreg import (
     infer_contact_transitive_subspace,
     infer_controllable_subspace,
     infer_kalman_task_subspace,
+    infer_multitask_world_subspace,
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -48,6 +50,16 @@ RESULTS_V05_PATH = RESULTS_DIR / "v05_dinov2_benchmark_results.json"
 DEFAULT_RES = 140  # 10x10 DINOv2-S/14 patch grid
 
 RESULT_VISUAL_MAP: dict[str, tuple[str, str, str]] = {
+    "v15_sim2real_so101_results.json": (
+        "card20_v15_sim2real_so101.png",
+        "lerobot_v15_sim2real_so101.gif",
+        "v1.5.0 Zero-Shot MuJoCo Sim -> Real Physical SO-101 Hardware Transfer (0 Real Train Frames, Theorem 17)",
+    ),
+    "v15_multitask_3cam_sim2wild_results.json": (
+        "card21_v15_multitask_3cam_sim2wild.png",
+        "lerobot_v15_multitask_3cam_sim2wild.gif",
+        "v1.5.0 3-Camera (Head + Dual Wrist) Uncut 3-Task Continuous Sim-to-Wild Co-Training (Theorem 17)",
+    ),
     "v14_real_so101_stereo_results.json": (
         "card18_v14_real_so101_stereo.png",
         "card18_so101_v04_stereo_occlusion.gif",
@@ -621,6 +633,38 @@ def run_live_hjepa_and_occlusion_belief_demo(
         dr.text((bx0 + 3, 258), bar_names[bi_s], fill=(203, 213, 225))
     dr.text((604, 70), f"Aniso 3D Bias: {ani_bias_sq:.6f} (vs Iso {iso_bias_sq:.2f})", fill=(134, 239, 172))
 
+    # 4. Theorem 17: Multi-Task Shared-Actuator Co-Training & Sim-to-Wild Nullspace Quenching
+    from jepa_gramreg.multitask import infer_multitask_world_subspace
+
+    n_mt = 80
+    z0_mt_l, u0_mt_l, z1_mt_l, tid_mt_l = [], [], [], []
+    for m_i in range(3):
+        arm0_m = torch.randn((n_mt, 2), generator=g) * 0.60
+        objs0_m = torch.randn((n_mt, 3), generator=g) * 0.75
+        objs1_m = 0.995 * objs0_m + 0.01 * torch.randn((n_mt, 3), generator=g)
+        act_m = torch.cat(
+            [
+                0.85 * (objs0_m[:, m_i : m_i + 1] - arm0_m[:, 0:1]) + 0.25 * torch.randn((n_mt, 1), generator=g),
+                -0.70 * arm0_m[:, 1:2] + 0.30 * torch.randn((n_mt, 1), generator=g),
+            ],
+            dim=-1,
+        )
+        arm1_m = 0.80 * arm0_m + 0.55 * act_m + 0.02 * torch.randn((n_mt, 2), generator=g)
+        clut0_m = torch.randn((n_mt, 5), generator=g) * 3.0
+        clut1_m = 0.94 * clut0_m + 0.85 * torch.randn((n_mt, 5), generator=g)
+        z0_mt_l.append(torch.cat([arm0_m, objs0_m, clut0_m], dim=-1))
+        z1_mt_l.append(torch.cat([arm1_m, objs1_m, clut1_m], dim=-1))
+        u0_mt_l.append(act_m)
+        tid_mt_l.append(torch.full((n_mt,), m_i, dtype=torch.long))
+    uw_mt, _, _, mt_diag = infer_multitask_world_subspace(
+        torch.cat(z0_mt_l, dim=0),
+        torch.cat(u0_mt_l, dim=0),
+        torch.cat(z1_mt_l, dim=0),
+        task_ids=torch.cat(tid_mt_l, dim=0),
+        horizon=4,
+    )
+    mt_clutter_leak = float(uw_mt[5:, :].square().sum().item()) / 5.0
+
     metrics = {
         "theorem14_hjepa_voronoi_detour": {
             "slow_background_drift_scale": round(float(slow_drift_scale), 2),
@@ -641,6 +685,17 @@ def run_live_hjepa_and_occlusion_belief_demo(
             "glare_and_clutter_leak_pct": round(sum(ch_energy[3:]) * 100.0, 3),
             "isotropic_foreshortening_bias_sq": round(iso_bias_sq, 4),
             "anisotropic_directional_bias_sq": round(ani_bias_sq, 8),
+        },
+        "theorem17_multitask_sim2wild": {
+            "num_tasks": int(mt_diag.num_tasks),
+            "controllable_rank": int(mt_diag.controllable_rank),
+            "per_task_object_ranks": list(mt_diag.per_task_object_ranks),
+            "union_object_rank": int(mt_diag.union_object_rank),
+            "world_rank": int(mt_diag.world_rank),
+            "quenched_null_rank": int(mt_diag.quenched_null_rank),
+            "shared_ctrl_mp_threshold": round(float(mt_diag.shared_ctrl_mp_threshold), 4),
+            "single_task_equiv_mp_threshold": round(float(mt_diag.single_task_equiv_mp_threshold), 4),
+            "table_shader_clutter_leak": round(mt_clutter_leak, 5),
         },
     }
     return np.asarray(img, dtype=np.uint8), metrics
@@ -752,6 +807,8 @@ def build_gradio_blocks() -> Any:
         (
             cand
             for cand in (
+                "v15_sim2real_so101_results.json",
+                "v15_multitask_3cam_sim2wild_results.json",
                 "v14_real_so101_stereo_results.json",
                 "v14_mujoco_3d_stereo_results.json",
                 "v13_real_so101_hardware_results.json",
@@ -770,18 +827,18 @@ def build_gradio_blocks() -> Any:
     _, init_gif_html, init_res_json = resolve_benchmark_visual_bundle(default_res_file)
 
     with gr.Blocks(
-        title="jepa-gramreg v1.4.0: Complementary 3D Stereo, Occlusion-Persistent & H-JEPA World Models",
+        title="jepa-gramreg v1.5.0: Multi-Task Sim-to-Wild, Complementary 3D Stereo & Occlusion-Persistent World Models",
     ) as demo:
         gr.HTML(
             '<div style="padding-right:340px;line-height:1.5;">'
-            '<h2 style="margin:0 0 6px 0;"><code>jepa-gramreg v1.4.0</code> &amp; <code>lerobot-policy-jepa-gramreg v0.4.0</code></h2>'
-            "<p style=\"margin:0 0 8px 0;\">Complementary 3D Stereo &amp; Contact-Transitive Gramian regularization, "
-            "Anisotropic Multi-Camera Occlusion Belief Filtering, H-JEPA Voronoi Subgoal Detours, Auto-Rank Subspace Flow, and real physical "
+            '<h2 style="margin:0 0 6px 0;"><code>jepa-gramreg v1.5.0</code> &amp; <code>lerobot-policy-jepa-gramreg v0.5.0</code></h2>'
+            "<p style=\"margin:0 0 8px 0;\">Multi-Task Shared-Actuator <code>Sim-to-Wild</code> Co-Training, Complementary 3D Stereo &amp; Contact-Transitive Gramian regularization, "
+            "Anisotropic Multi-Camera Occlusion Belief Filtering, H-JEPA Voronoi Subgoal Detours, Auto-Rank Subspace Flow, and zero-shot physical "
             "Hugging Face <code>LeRobot</code> <code>SO-101</code> hardware control, backed by "
-            "<strong>16 machine-checked Lean 4.36.0 theorems</strong> (<code>0 sorry</code>, <code>0</code> custom axioms). "
+            "<strong>17 machine-checked Lean 4.36.0 theorems</strong> (<code>0 sorry</code>, <code>0</code> custom axioms). "
             '<a href="https://github.com/TPFLegionaire/jepa-gramre" target="_blank">Core GitHub</a> · '
             '<a href="https://github.com/TPFLegionaire/lerobot_policy_jepa_gramreg" target="_blank">LeRobot Plugin</a> · '
-            '<a href="https://huggingface.co/ManuelBoissiere/lerobot-jepa-gramreg-v02" target="_blank">HF Pretrained Model</a> · '
+            '<a href="https://huggingface.co/ManuelBoissiere/lerobot-jepa-gramreg-so101-v04" target="_blank">HF Pretrained SO-101</a> · '
             '<a href="https://doi.org/10.5281/zenodo.25464878" target="_blank">Zenodo Paper 2</a></p>'
             "</div>"
         )
@@ -872,23 +929,24 @@ def build_gradio_blocks() -> Any:
                 outputs=[sim_img, sim_json],
             )
 
-        with gr.Tab("3. Live H-JEPA Detour, Occlusion Belief & 3D Stereo (Theorems 14-16)"):
+        with gr.Tab("3. Live H-JEPA, Occlusion, 3D Stereo & Multi-Task Sim-to-Wild (Theorems 14-17)"):
             gr.Markdown(
                 "Runs live PyTorch `HierarchicalGramianPlanner` (Theorem 14 Voronoi barrier detour immune to `25x` "
                 "`0.998` slow background drift), `KalmanWorldBeliefFilter` (Theorem 15 single- and dual-camera blackout "
-                "object permanence), and `infer_complementary_stereo_subspace` + `anisotropic_precision=True` "
-                "(Theorem 16 orthogonal 3D `ee_z + tgt_z` discovery rejecting curved 3D glare and foreshortening bias)."
+                "object permanence), `infer_complementary_stereo_subspace` + `anisotropic_precision=True` "
+                "(Theorem 16 orthogonal 3D `ee_z + tgt_z` discovery), and `infer_multitask_world_subspace` "
+                "(Theorem 17 3-task shared-actuator MP recovery, per-task object union, and table-shader nullspace quenching)."
             )
             with gr.Row():
                 drift_slider = gr.Slider(5.0, 40.0, value=25.0, step=1.0, label="Slow Background Drift Scale (ker W_H)")
                 spike_slider = gr.Slider(1.0, 8.0, value=4.0, step=0.5, label="Occluded Camera Corruption Spike")
-            hj_btn = gr.Button("Run Live H-JEPA Detour, Occlusion Belief & 3D Stereo (~0.2s)", variant="primary")
+            hj_btn = gr.Button("Run Live H-JEPA, Occlusion, 3D Stereo & Multi-Task Sim-to-Wild (~0.2s)", variant="primary")
             hj_img = gr.Image(
                 label="Left: H-GramReg Barrier Detour | Center: Occlusion Permanence | Right: 3D Stereo U_{1\\0} Energy",
                 interactive=False,
             )
             hj_json = gr.JSON(
-                label="Live Theorems 14, 15 & 16 Telemetry (Voronoi Waypoints, Occlusion MSE & Complementary 3D Stereo)",
+                label="Live Theorems 14-17 Telemetry (Voronoi Waypoints, Occlusion MSE, 3D Stereo & Multi-Task Sim-to-Wild)",
             )
             hj_btn.click(
                 fn=run_live_hjepa_and_occlusion_belief_demo,
