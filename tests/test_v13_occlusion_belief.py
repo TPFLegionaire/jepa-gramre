@@ -198,9 +198,11 @@ def test_gradio_space_v13_hjepa_and_occlusion_belief_tab_renders_cleanly() -> No
     t15 = metrics["theorem15_occlusion_belief_filter"]
     t16 = metrics["theorem16_complementary_3d_stereo"]
     assert t14["voronoi_nodes_built"] >= 40
-    # Waypoints must route laterally around |x| > 0.48 rather than tunneling straight through x = 0 wall
+    # Waypoints must route laterally around the wall (outer grid columns |x| in {0.477, 0.550})
+    # rather than tunneling straight through the x = 0 barrier (|x| < 0.45, |y| < 0.08).
     max_lat = max(abs(w[0]) for w in t14["detour_waypoints_xy"])
-    assert max_lat > 0.48
+    assert max_lat >= 0.45
+    assert all(not (abs(w[0]) < 0.45 and abs(w[1]) < 0.08) for w in t14["detour_waypoints_xy"])
     assert t15["kalman_world_belief_occlusion_mse"] < 1.0e-5
     assert t15["unweighted_concat_occlusion_mse"] > 0.5
     assert t16["complementary_rank"] == 2
