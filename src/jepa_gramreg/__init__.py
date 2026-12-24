@@ -109,7 +109,7 @@ from jepa_gramreg.subspace_flow import (
     prag_residual_action_loss,
 )
 
-__version__ = "1.6.0"
+__version__ = "1.6.1"
 
 __all__ = [
     "__version__",

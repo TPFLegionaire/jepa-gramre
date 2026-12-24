@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "jepa-gramreg"
-version = "1.6.0"
+version = "1.6.1"
 description = "Live-target clean-latent subspace flow, zero-privilege ORAG+PRAG residual action grounding, zero-gradient surprise-gated Voronoi edge surgery, multi-task Sim-to-Wild Gramian regularization, and LeRobot world models."
 readme = "README.md"
 license = { text = "MIT" }

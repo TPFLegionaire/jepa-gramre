@@ -35,7 +35,7 @@ def _random_orthogonal(dim: int, seed: int = 18) -> torch.Tensor:
 
 
 def test_v16_version_and_public_exports() -> None:
-    assert jepa_gramreg.__version__ == "1.6.0"
+    assert tuple(int(x) for x in jepa_gramreg.__version__.split(".")) >= (1, 6, 0)
     for sym in (
         "DualResidualActionGrounder",
         "DualResidualDiagnostics",
