@@ -305,11 +305,11 @@
     </p>
     <div class="link-strip">
       <a href="https://github.com/WayneJin0918/LatentLab/pull/3" target="_blank" rel="noopener">LatentLab PR #3 (commit 5cf9754)</a>
-      <a href="https://github.com/TPFLegionaire/jepa-gramre" target="_blank" rel="noopener">jepa-gramreg v1.7.0</a>
-      <a href="https://github.com/TPFLegionaire/lerobot_policy_jepa_gramreg" target="_blank" rel="noopener">lerobot_policy_jepa_gramreg v0.7.0</a>
+      <a href="https://github.com/TPFLegionaire/jepa-gramre/releases/tag/v1.7.0" target="_blank" rel="noopener">jepa-gramreg v1.7.0 (commit a3cdd38)</a>
+      <a href="https://github.com/TPFLegionaire/lerobot_policy_jepa_gramreg/releases/tag/v0.7.0" target="_blank" rel="noopener">lerobot_policy_jepa_gramreg v0.7.0 (commit 6abfc4c)</a>
       <a href="https://pypi.org/project/jepa-gramreg/1.7.0/" target="_blank" rel="noopener">PyPI jepa-gramreg 1.7.0</a>
       <a href="https://pypi.org/project/lerobot-policy-jepa-gramreg/0.7.0/" target="_blank" rel="noopener">PyPI lerobot-policy-jepa-gramreg 0.7.0</a>
-      <a href="https://doi.org/10.5281/zenodo.25627149" target="_blank" rel="noopener">Zenodo Paper 2 (10.5281/zenodo.25627149)</a>
+      <a href="https://doi.org/10.5281/zenodo.25464877" target="_blank" rel="noopener">Zenodo Concept DOI (v1.6.1 record 25627149 live; v1.7.0 PDF on GitHub Release)</a>
       <a href="https://huggingface.co/spaces/ManuelBoissiere/jepa-gramreg" target="_blank" rel="noopener">Live Hugging Face Space</a>
     </div>
   </header>
@@ -463,11 +463,14 @@
       </table>
     </div>
     <div class="disclosure">
-      <strong>Architectural trade-offs on LIBERO-Core 3D.</strong> Global-pooled <code>Sphere-WM</code> runs a <code>1.78 ms</code> MLP yet scores <code>0.00%</code> across all <code>5/5</code> seeds on
-      4-object <code>PickPlace</code> because global spatial pooling aliases multiple objects onto one vector. ImageNet-142M-pretrained <code>DINO-WM</code> leads Clean (<code>80.00%</code>) and
-      <code>LIBERO-Plus</code> (<code>65.00%</code>) on single-object <code>Causal Latch Door</code> and Clean 4-object <code>PickPlace</code> (<code>30.00%</code> vs <code>20.00%</code> from-scratch <code>JEPAGramRegPolicy v0.7.0</code>),
-      yet drops to <code>0.00%</code> across all 3 tasks under <code>40%</code> camera blackout at <code>9.47 ms</code> latency, whereas <code>JEPAGramRegPolicy v0.7.0</code> wins <code>40%</code> blackout on all 3 tasks
-      (<code>30.00%</code>, <code>55.00%</code>, <code>50.00%</code>; <code>45.00%</code> mean) and Clean 2-Stage Cube Stack (<code>55.00%</code>) at <code>3.85 ms</code>.
+      <strong>Architectural trade-offs and harness scope on LIBERO-Core 3D.</strong> Suite B2 runs standalone 3D <code>robosuite==1.4.1</code>
+      <code>PickPlace</code>, <code>Door</code>, and <code>Stack</code> environments (<code>4</code> episodes/seed/regime = <code>60</code> episodes/method/task, trained on a shared <code>seed=42</code>
+      <code>1,800</code>-transition dataset) via <code>_LiberoController</code>. Global-pooled <code>Sphere-WM</code> runs a <code>1.78 ms</code> MLP yet scores <code>0.00%</code> across all <code>5/5</code> seeds on
+      4-object <code>PickPlace</code> because global spatial pooling aliases multiple objects onto one vector. ImageNet-142M-pretrained <code>DINO-WM</code> (mean-pooled <code>DINOv2-S/14</code> tokens) leads
+      <code>LIBERO-Plus</code> camera extrinsics + lighting shift (<code>23.33%</code> 3-task mean vs <code>15.00%</code> <code>SIGReg+Flow</code>, <code>8.33%</code> <code>Sphere-WM</code>, and <code>5.00%</code> <code>GramReg v1.7</code>,
+      where <code>GramReg v1.7</code> scores <code>0.00%</code> on <code>PickPlace</code> and <code>Stack</code> and <code>15.00%</code> on <code>Door</code>) as well as Clean <code>Door</code> (<code>80.00%</code>) and Clean <code>PickPlace</code> (<code>30.00%</code> vs <code>20.00%</code>),
+      yet drops to <code>0.00%</code> across all 3 tasks under <code>40%</code> camera blackout at <code>9.47 ms</code> latency, whereas 1-step <code>PRAG</code>-Reflow wins <code>40%</code> blackout on all 3 tasks
+      (<code>30.00%</code>, <code>55.00%</code>, <code>50.00%</code>; <code>45.00%</code> mean) and Clean 2-Stage Cube Stack (<code>55.00%</code>) at <code>3.85 ms</code> (3-task mean of per-task medians <code>[3.53, 3.59, 4.42] ms</code>).
     </div>
   </section>
 
@@ -502,6 +505,14 @@
         </thead>
         <tbody id="ll-tbody"></tbody>
       </table>
+    </div>
+    <div class="disclosure">
+      <strong>Two-entry breakdown and cross-GPU latency calibration.</strong> <code>GramReg-WAM (Flow-JEPA)</code> (1-step coupled <code>PRAG</code>-Reflow) achieves
+      <code>52.7%</code> Clean SR (#1), <code>50.0%</code> Hard-tier SR (#1), <code>44.2%</code> OOD SR (#2), <code>7.00 ms</code> RTX 3090 step latency, and <code>65.0</code> overall (#1), while
+      6-candidate <code>GramReg-WAM (+PRAG-Steer MPC)</code> achieves <code>52.3%</code> Clean SR (#2), <code>48.3%</code> Hard-tier SR (#2), <code>46.2%</code> OOD SR (#1), <code>13.24 ms</code> latency, and <code>63.9</code> overall (#2).
+      Upstream <code>v19/v20</code> baseline latencies in the unified table (<code>2.92 ms</code> <code>Flow-Diffusion</code>, <code>6.32 ms</code> <code>LeWAM+Steer</code>) were recorded on an NVIDIA H200 SXM;
+      on a matched 7-round interleaved RTX 3090 pass (4-DoF task), median step latencies are <code>3.86 ms</code> (<code>LeWM</code>), <code>6.64 ms</code> (<code>GramReg-LeWM</code>),
+      <code>7.37 ms</code> (<code>Flow-Diffusion</code>), <code>7.87 ms</code> (<code>GramReg-WAM 1-Step</code>), <code>9.40 ms</code> (<code>LeWAM 1-Step</code>), <code>12.41 ms</code> (<code>GramReg-WAM +PRAG-Steer</code>), and <code>12.50 ms</code> (<code>LeWAM +Noise-Steer</code>).
     </div>
   </section>
 
@@ -567,7 +578,7 @@
   var LB_TASKS = ["libero_multi_object_pickplace", "libero_causal_door", "libero_2stage_stack"];
 
   function barCell(val, suffix) {
-    var pct = Math.max(0, Math.min(100, Number(val) || 0));
+    var pct = Math.max(0, Math.min(100, parseFloat(val) || 0));
     return '<span class="bar-track"><span class="bar-fill" style="width:' + pct.toFixed(1) + '%"></span></span>' + val + (suffix || "");
   }
 
