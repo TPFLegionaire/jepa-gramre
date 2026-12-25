@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "jepa-gramreg"
-version = "1.6.1"
-description = "Live-target clean-latent subspace flow, zero-privilege ORAG+PRAG residual action grounding, zero-gradient surprise-gated Voronoi edge surgery, multi-task Sim-to-Wild Gramian regularization, and LeRobot world models."
+version = "1.7.0"
+description = "1-step Markovian PRAG-Reflow action-chunk distillation, contact-guarded selective nullspace quenching, live-target subspace flow, zero-privilege ORAG+PRAG grounding, and LeRobot world models."
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.10"
@@ -62,6 +62,7 @@ benchmarks = [
 [project.urls]
 Repository = "https://github.com/TPFLegionaire/jepa-gramre"
 Space = "https://huggingface.co/spaces/ManuelBoissiere/jepa-gramreg"
+Documentation = "https://doi.org/10.5281/zenodo.25627149"
 Paper = "https://doi.org/10.5281/zenodo.25316851"
 ORCID = "https://orcid.org/0009-0002-8942-9091"
 

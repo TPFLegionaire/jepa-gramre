@@ -82,17 +82,17 @@ sdk_version: {gradio_sdk_ver}
 app_file: app.py
 pinned: false
 license: mit
-short_description: Live Subspace Flow, PRAG, Edge Surgery & Sim2Wild JEPA
+short_description: 1-Step PRAG-Reflow, Contact Quench, OGBench & LIBERO JEPA
 ---
 
-# `jepa-gramreg v1.6.0` Interactive World-Model Explorer
+# `jepa-gramreg v1.7.0` Interactive World-Model Explorer
 
-Interactive companion Space for **[`jepa-gramreg` (`v1.6.0`)](https://github.com/TPFLegionaire/jepa-gramre)** and **[`lerobot-policy-jepa-gramreg` (`v0.6.0`)](https://github.com/TPFLegionaire/lerobot_policy_jepa_gramreg)** (Zenodo DOIs: [`10.5281/zenodo.25316851`](https://doi.org/10.5281/zenodo.25316851) and [`10.5281/zenodo.25464878`](https://doi.org/10.5281/zenodo.25464878), **18 machine-checked Lean 4.36.0 theorems**, `0 sorry`, `0` custom axioms):
+Interactive companion Space for **[`jepa-gramreg` (`v1.7.0`)](https://github.com/TPFLegionaire/jepa-gramre)** and **[`lerobot-policy-jepa-gramreg` (`v0.7.0`)](https://github.com/TPFLegionaire/lerobot_policy_jepa_gramreg)** (Zenodo DOIs: [`10.5281/zenodo.25316851`](https://doi.org/10.5281/zenodo.25316851) and [`10.5281/zenodo.25627149`](https://doi.org/10.5281/zenodo.25627149), **19 machine-checked Lean 4.36.0 theorems**, `0 sorry`, `0` custom axioms):
 
 1. **Pretrained Meta `DINOv2-S/14` Spotlight, Auto-Rank Gramian, `v1.0` Kalman (`Theorem 12`) & `v1.1` Contact-Transitive Random-Play Inspector (`Theorem 13`)**
 2. **Live Auto-Rank `GramianSubspaceFlowPredictor` (`Theorems 9 & 18`) & `GramianCuriosityExplorer` (`Theorems 10 & 11`, `subspace_dim=None`)**
-3. **Live H-JEPA Voronoi Subgoal Planner & Zero-Gradient Tropical Edge Surgery (`HierarchicalGramianPlanner.sever_edge_on_surprise`, `Theorems 14 & 18`), Multi-Camera Occlusion Belief Filter (`KalmanWorldBeliefFilter`, `Theorem 15`), Complementary 3D Stereo (`Theorem 16`), Multi-Task `Sim-to-Wild` (`Theorem 17`), & `DualResidualActionGrounder` (`ORAG + PRAG`, `Theorem 18`)**
-4. **Verified 5-Seed RTX 3090 Benchmark Results & Rollout GIF Browser (`v0.4` through `v1.6.0`, including Semi-Supervised Live Flow + `PRAG`, Zero-Gradient Slammed-Doorway Edge Surgery, Zero-Shot `MuJoCo -> Real SO-101`, & 3-Camera Continuous Multi-Task `Sim-to-Wild`)**
+3. **Live H-JEPA Voronoi Subgoal Planner & Zero-Gradient Tropical Edge Surgery (`HierarchicalGramianPlanner.sever_edge_on_surprise`, `Theorems 14 & 18`), Multi-Camera Occlusion Belief Filter (`KalmanWorldBeliefFilter`, `Theorem 15`), Complementary 3D Stereo (`Theorem 16`), Multi-Task `Sim-to-Wild` (`Theorem 17`), `DualResidualActionGrounder` (`ORAG + PRAG`, `Theorem 18`), & Contact-Guarded Selective Quenching + 1-Step `PRAGReflowActionDistiller` (`Theorem 19`)**
+4. **Verified 5-Seed RTX 3090 Benchmark Results & Rollout GIF Browser (`v0.4` through `v1.7.0`, including Zero-Privilege `OGBench` & `LIBERO-Core 3D` Head-to-Head, Semi-Supervised Live Flow + `PRAG`, Zero-Gradient Slammed-Doorway Edge Surgery, Zero-Shot `MuJoCo -> Real SO-101`, & 3-Camera Continuous Multi-Task `Sim-to-Wild`)**
 """
         (stage / "README.md").write_text(space_readme, encoding="utf-8")
 
@@ -150,7 +150,7 @@ if __name__ == "__main__":
             repo_id=repo_id,
             repo_type="space",
             folder_path=str(stage),
-            commit_message="Deploy jepa-gramreg v1.6.0 4-tab Space with Live-Target Subspace Flow, ORAG+PRAG, Zero-Gradient Voronoi Edge Surgery (Theorem 18), and 5-seed benchmarks",
+            commit_message="Deploy jepa-gramreg v1.7.0 4-tab Space with 1-Step PRAG-Reflow, Contact-Guarded Quenching (Theorem 19), and 5-seed OGBench & LIBERO-Core 3D benchmarks",
         )
 
     runtime = api.get_space_runtime(repo_id=repo_id)

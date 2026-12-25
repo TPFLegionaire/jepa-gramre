@@ -36,6 +36,7 @@ AUDITED_DECLARATIONS: list[tuple[str, str, str]] = [
     ("Theorem 16 (Complementary 3D Stereo Observability & Anisotropic Precision-Gated Multi-View Fusion)", "StereoBeliefProof.lean", "theorem16_complementary_stereo_belief_proof"),
     ("Theorem 17 (Multi-Task Shared-Actuator Gramian Co-Training & Zero-Shot Sim-to-Wild Invariance)", "MultiTaskSim2WildProof.lean", "theorem17_multitask_cotraining_and_sim2wild_proof"),
     ("Theorem 18 (Live-Target Clean-Latent Subspace Flow, ORAG+PRAG Grounding & Surprise-Gated Edge Surgery)", "LiveFlowPragSurgeryProof.lean", "theorem18_live_flow_prag_and_edge_surgery_proof"),
+    ("Theorem 19 (Markov Causal-Confusion Elimination, Contact-Guarded Selective Quenching & 1-Step PRAG-Reflow)", "ReflowCausalQuenchProof.lean", "theorem19_causal_markov_contact_quench_and_prag_reflow_proof"),
 ]
 
 

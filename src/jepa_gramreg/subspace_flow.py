@@ -13,6 +13,7 @@ Resolves:
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 import math
 
@@ -1829,3 +1830,555 @@ class DualResidualActionGrounder(nn.Module):
             smooth_l1_beta=self.smooth_l1_beta,
             return_diagnostics=return_diagnostics,
         )
+
+
+@dataclass(frozen=True)
+class ContactGuardedQuenchDiagnostics:
+    """Telemetry returned by `selective_contact_nullspace_mask` (`v1.7.0`, Theorem 19 Part 2)."""
+
+    num_candidates: int
+    num_quenched: int
+    num_contact_rescued: int
+    num_linear_rescued: int
+    max_contact_r2: float
+    max_quenched_contact_r2: float
+    contact_threshold: float
+    linear_threshold: float
+
+
+def selective_contact_nullspace_mask(
+    z_cand: Tensor,
+    z_cand_next: Tensor,
+    s_ctrl: Tensor,
+    actions: Tensor,
+    *,
+    linear_obs_safety: float = 1.25,
+    contact_bilinear_safety: float = 1.35,
+    unpred_ratio_cutoff: float = 0.35,
+    max_bilinear_rank: int = 32,
+    return_diagnostics: bool = False,
+) -> Tensor | tuple[Tensor, ContactGuardedQuenchDiagnostics]:
+    """Identify quenchable dynamic distractor modes while rescuing bilinear contact modes (`Theorem 19.2`).
+
+    Naive linear-residual rules falsely quench physical contact, latch, and wrench impulses because
+    bilinear coupling `ds_obj = kappa * (s_arm * a_act)` has zero marginal linear correlation with
+    both `s_arm` and `a_act` on symmetric excitation (proved via the 8-point Hadamard cube in
+    `ReflowCausalQuenchStatement.lean`). This function tests each candidate mode against:
+      1. `s_ctrl`-only residualized linear actuator observability (`U_ares`), avoiding the algebraic
+         zero-correlation bug of regressing `actions` onto `z_cand` itself.
+      2. Orthonormalized bilinear contact-impulse basis `Phi = [a_std, center(s_ctrl_std (x) a_std)]`.
+    Only dynamic modes (`unpred_ratio > unpred_ratio_cutoff`) that fail BOTH thresholds are marked
+    `True` (quenchable uncontrollable distractor).
+    """
+    if z_cand.ndim != 2 or z_cand_next.ndim != 2 or s_ctrl.ndim != 2 or actions.ndim != 2:
+        raise ValueError(
+            "z_cand, z_cand_next, s_ctrl, and actions must all be 2D tensors, got shapes "
+            f"{tuple(z_cand.shape)}, {tuple(z_cand_next.shape)}, {tuple(s_ctrl.shape)}, {tuple(actions.shape)}."
+        )
+    dev = z_cand.device
+    if z_cand_next.device != dev or s_ctrl.device != dev or actions.device != dev:
+        raise ValueError("z_cand, z_cand_next, s_ctrl, and actions must reside on the same device.")
+    n_rows, k_dim = int(z_cand.shape[0]), int(z_cand.shape[1])
+    if z_cand_next.shape != z_cand.shape:
+        raise ValueError(f"z_cand_next shape {tuple(z_cand_next.shape)} must match z_cand {tuple(z_cand.shape)}.")
+    if n_rows < 4:
+        raise ValueError(f"Batch size N must be >= 4 for contact-guarded nullspace screening, got N={n_rows}.")
+    if int(s_ctrl.shape[0]) != n_rows or int(actions.shape[0]) != n_rows:
+        raise ValueError(
+            f"Row count mismatch across z_cand ({n_rows}), s_ctrl ({s_ctrl.shape[0]}), actions ({actions.shape[0]})."
+        )
+    if int(s_ctrl.shape[1]) < 1 or int(actions.shape[1]) < 1:
+        raise ValueError(f"s_ctrl ({s_ctrl.shape[1]}) and actions ({actions.shape[1]}) must have >= 1 column.")
+    if not (math.isfinite(linear_obs_safety) and linear_obs_safety > 0.0):
+        raise ValueError(f"linear_obs_safety must be finite and > 0, got {linear_obs_safety!r}.")
+    if not (math.isfinite(contact_bilinear_safety) and contact_bilinear_safety > 0.0):
+        raise ValueError(f"contact_bilinear_safety must be finite and > 0, got {contact_bilinear_safety!r}.")
+    if not (math.isfinite(unpred_ratio_cutoff) and 0.0 <= unpred_ratio_cutoff <= 1.0):
+        raise ValueError(f"unpred_ratio_cutoff must lie in [0.0, 1.0], got {unpred_ratio_cutoff!r}.")
+    if int(max_bilinear_rank) < 1:
+        raise ValueError(f"max_bilinear_rank must be >= 1, got {max_bilinear_rank!r}.")
+
+    if k_dim == 0:
+        empty_mask = torch.zeros((0,), device=dev, dtype=torch.bool)
+        if return_diagnostics:
+            return empty_mask, ContactGuardedQuenchDiagnostics(0, 0, 0, 0, 0.0, 0.0, 0.0, 0.0)
+        return empty_mask
+
+    if not (
+        bool(torch.isfinite(z_cand).all().item())
+        and bool(torch.isfinite(z_cand_next).all().item())
+        and bool(torch.isfinite(s_ctrl).all().item())
+        and bool(torch.isfinite(actions).all().item())
+    ):
+        raise ValueError("Non-finite values (NaN/Inf) encountered in selective_contact_nullspace_mask inputs.")
+
+    with torch.amp.autocast(device_type=dev.type, enabled=False):
+        zc0 = z_cand.to(dtype=torch.float32)
+        zc1 = z_cand_next.to(dtype=torch.float32)
+        sc = s_ctrl.to(dtype=torch.float32)
+        act = actions.to(dtype=torch.float32)
+
+        n_f = float(n_rows)
+        sqrt_n = math.sqrt(n_f)
+        log_term = math.sqrt(2.0 * math.log(max(2, k_dim)))
+
+        z0_c = zc0 - zc0.mean(dim=0, keepdim=True)
+        z1_c = zc1 - zc1.mean(dim=0, keepdim=True)
+        ds = zc1 - zc0
+        ds_c = ds - ds.mean(dim=0, keepdim=True)
+
+        v0 = z0_c.square().mean(dim=0)
+        v1 = z1_c.square().mean(dim=0)
+        v_ds = ds_c.square().mean(dim=0)
+        active_dyn = (v1 > 1.0e-8) & (v_ds > 1.0e-8)
+
+        z0_rms = v0.sqrt().clamp_min(1.0e-6)
+        z0_unit = torch.where(
+            (v0 > 1.0e-8).unsqueeze(0),
+            z0_c / (z0_rms.unsqueeze(0) * sqrt_n),
+            torch.zeros_like(z0_c),
+        )
+        ds_rms = v_ds.sqrt().clamp_min(1.0e-6)
+        ds_unit = torch.where(
+            (v_ds > 1.0e-8).unsqueeze(0),
+            ds_c / (ds_rms.unsqueeze(0) * sqrt_n),
+            torch.zeros_like(ds_c),
+        )
+
+        sc_c = sc - sc.mean(dim=0, keepdim=True)
+        sc_std = sc_c / sc_c.square().mean(dim=0, keepdim=True).sqrt().clamp_min(1.0e-6)
+        act_c = act - act.mean(dim=0, keepdim=True)
+        act_std = act_c / act_c.square().mean(dim=0, keepdim=True).sqrt().clamp_min(1.0e-6)
+
+        # 1. Preliminary s_ctrl-only residualized linear actuator coupling (never regress onto z_cand!)
+        d_c = int(sc_std.shape[1])
+        gram_sc = (sc_std.T @ sc_std) + (1.0e-3 * n_f) * torch.eye(d_c, device=dev, dtype=torch.float32)
+        beta_sa = torch.linalg.solve(gram_sc, sc_std.T @ act_std)
+        a_res = act_std - sc_std @ beta_sa
+        u_ar, s_ar, _ = torch.linalg.svd(a_res, full_matrices=False)
+        cap_rank = max(1, (n_rows - 2) // 2)
+        r_lin = min(cap_rank, int((s_ar > 1.0e-4 * sqrt_n).sum().item()))
+        if r_lin > 0:
+            r2_lin = (u_ar[:, :r_lin].T @ z0_unit).square().sum(dim=0).clamp(0.0, 1.0)
+            raw_lin_null = ((math.sqrt(float(r_lin)) + log_term) ** 2) / n_f
+            lin_thresh = min(0.85, float(linear_obs_safety) * raw_lin_null)
+        else:
+            r2_lin = torch.zeros((k_dim,), device=dev, dtype=torch.float32)
+            lin_thresh = 0.85
+
+        # 2. Bilinear contact-impulse coupling [a_std, center(s_ctrl_std (x) a_std)] (Theorem 19.2)
+        m_dim = int(act_std.shape[1])
+        bilin = (sc_std.unsqueeze(2) * act_std.unsqueeze(1)).reshape(n_rows, d_c * m_dim)
+        bilin = bilin - bilin.mean(dim=0, keepdim=True)
+        phi = torch.cat([act_std, bilin], dim=1)
+        u_phi, s_phi, _ = torch.linalg.svd(phi, full_matrices=False)
+        r_phi = min(int(max_bilinear_rank), cap_rank, int((s_phi > 1.0e-4 * sqrt_n).sum().item()))
+        if r_phi > 0:
+            r2_contact = (u_phi[:, :r_phi].T @ ds_unit).square().sum(dim=0).clamp(0.0, 1.0)
+            raw_contact_null = ((math.sqrt(float(r_phi)) + log_term) ** 2) / n_f
+            contact_thresh = min(0.85, float(contact_bilinear_safety) * raw_contact_null)
+        else:
+            r2_contact = torch.zeros((k_dim,), device=dev, dtype=torch.float32)
+            contact_thresh = 0.85
+
+        # 3. Self-AR(1) unpredicted temporal variance fraction
+        cov01 = (z0_c * z1_c).mean(dim=0)
+        denom01 = v0 * v1
+        ar1_r2 = torch.where(denom01 > 1.0e-16, cov01.square() / denom01.clamp_min(1.0e-16), torch.zeros_like(v0)).clamp(
+            0.0, 1.0
+        )
+        unpred_ratio = torch.where(active_dyn, 1.0 - ar1_r2, torch.zeros_like(v0))
+
+        linear_rescued = active_dyn & (r2_lin >= lin_thresh)
+        contact_rescued = active_dyn & (~linear_rescued) & (r2_contact >= contact_thresh)
+        quench_mask = active_dyn & (unpred_ratio > float(unpred_ratio_cutoff)) & (~linear_rescued) & (~contact_rescued)
+
+    if return_diagnostics:
+        q_r2 = float(r2_contact[quench_mask].max().item()) if bool(quench_mask.any().item()) else 0.0
+        diag = ContactGuardedQuenchDiagnostics(
+            num_candidates=k_dim,
+            num_quenched=int(quench_mask.sum().item()),
+            num_contact_rescued=int(contact_rescued.sum().item()),
+            num_linear_rescued=int(linear_rescued.sum().item()),
+            max_contact_r2=float(r2_contact.max().item()),
+            max_quenched_contact_r2=q_r2,
+            contact_threshold=float(contact_thresh),
+            linear_threshold=float(lin_thresh),
+        )
+        return quench_mask, diag
+    return quench_mask
+
+
+@dataclass(frozen=True)
+class PRAGReflowDiagnostics:
+    """Telemetry returned by `PRAGReflowActionDistiller.distillation_loss` (`v1.7.0`, Theorem 19 Part 3)."""
+
+    loss_total: float
+    prag_selected_cycle_mse: float
+    bifurcated_fraction: float
+    effective_teacher_mix: float
+    student_action_rms: float
+
+
+class PRAGReflowActionDistiller(nn.Module):
+    """1-Step Markovian `PRAG`-Selected Reflow Action-Chunk Distiller (`v1.7.0`, Theorem 19 Parts 1 & 3).
+
+    Distills multi-step / multi-branch action-chunk flow teachers into a single-evaluation (`O(1)`)
+    deterministic student conditioned strictly on Markovian world-subspace context `cond_world`
+    (omitting autoregressive `prev_chunk` inputs to eliminate perturbation and latch phase-switch lag,
+    Theorem 19.1) plus a persisted deterministic antipodal anchor `e_0`.
+
+    During online distillation, evaluates `PRAG` forward-inverse cycle consistency across antipodal
+    teacher branches strictly inside `U_world` (eliminating ambient `z_bg in ker W_H` shift), applies
+    a slight anchor-0 preference margin so symmetric ties consistently retain the `+e_0` Rectified
+    Flow coupling, and switches automatically to `100%` `PRAG`-selected teacher targets on bifurcated
+    states (`cos_sim < bifurcation_cos_cutoff`) so 1-step inference never averages `(+a*, -a*)` to `0`
+    (`Theorem 19.3`).
+    """
+
+    antipodal_anchors: Tensor
+
+    def __init__(
+        self,
+        cond_dim: int,
+        chunk_size: int,
+        action_dim: int,
+        *,
+        hidden_dim: int = 256,
+        dropout: float = 0.0,
+        max_antipodal_pairs: int = 8,
+        smooth_l1_beta: float = 0.02,
+        bifurcation_cos_cutoff: float = -0.20,
+        seed: int = 19,
+    ) -> None:
+        super().__init__()
+        if int(cond_dim) < 1 or int(chunk_size) < 1 or int(action_dim) < 1:
+            raise ValueError(
+                f"cond_dim ({cond_dim}), chunk_size ({chunk_size}), and action_dim ({action_dim}) must be >= 1."
+            )
+        if int(hidden_dim) < 8:
+            raise ValueError(f"hidden_dim must be >= 8, got {hidden_dim!r}.")
+        if int(max_antipodal_pairs) < 1:
+            raise ValueError(f"max_antipodal_pairs must be >= 1, got {max_antipodal_pairs!r}.")
+        if not (math.isfinite(dropout) and 0.0 <= float(dropout) < 1.0):
+            raise ValueError(f"dropout must lie in [0.0, 1.0), got {dropout!r}.")
+        if not (math.isfinite(smooth_l1_beta) and float(smooth_l1_beta) > 0.0):
+            raise ValueError(f"smooth_l1_beta must be finite and > 0, got {smooth_l1_beta!r}.")
+        if not (math.isfinite(bifurcation_cos_cutoff) and -1.0 <= float(bifurcation_cos_cutoff) <= 0.5):
+            raise ValueError(f"bifurcation_cos_cutoff must lie in [-1.0, 0.5], got {bifurcation_cos_cutoff!r}.")
+
+        self.cond_dim = int(cond_dim)
+        self.chunk_size = int(chunk_size)
+        self.action_dim = int(action_dim)
+        self.flat_dim = self.chunk_size * self.action_dim
+        self.hidden_dim = int(hidden_dim)
+        self.max_antipodal_pairs = int(max_antipodal_pairs)
+        self.smooth_l1_beta = float(smooth_l1_beta)
+        self.bifurcation_cos_cutoff = float(bifurcation_cos_cutoff)
+
+        gen = torch.Generator().manual_seed(int(seed))
+        half = torch.randn((self.max_antipodal_pairs, self.flat_dim), generator=gen, dtype=torch.float32)
+        paired = torch.stack([half, -half], dim=1).reshape(2 * self.max_antipodal_pairs, self.flat_dim)
+        self.register_buffer("antipodal_anchors", paired)
+
+        self.student_net = nn.Sequential(
+            nn.Linear(self.cond_dim + self.flat_dim, self.hidden_dim),
+            nn.LayerNorm(self.hidden_dim),
+            nn.SiLU(),
+            nn.Dropout(float(dropout)),
+            nn.Linear(self.hidden_dim, self.hidden_dim),
+            nn.LayerNorm(self.hidden_dim),
+            nn.SiLU(),
+            nn.Linear(self.hidden_dim, self.flat_dim),
+        )
+
+    def get_antipodal_anchors(self, num_branches: int, *, device: torch.device, dtype: torch.dtype) -> Tensor:
+        """Return `[num_branches, chunk_size, action_dim]` deterministic antipodal anchor seeds."""
+        k_br = int(num_branches)
+        if k_br < 1 or k_br > int(self.antipodal_anchors.shape[0]):
+            raise ValueError(
+                f"num_branches must lie in [1, {self.antipodal_anchors.shape[0]}], got {k_br}."
+            )
+        return self.antipodal_anchors[:k_br].to(device=device, dtype=dtype).view(
+            k_br, self.chunk_size, self.action_dim
+        )
+
+    def predict_one_step(
+        self,
+        cond_world: Tensor,
+        *,
+        anchor_index: int = 0,
+        clamp_range: tuple[float, float] | None = None,
+    ) -> Tensor:
+        """Single-pass (`O(1)`) action-chunk prediction `[B, chunk_size, action_dim]`."""
+        if cond_world.ndim != 2 or int(cond_world.shape[1]) != self.cond_dim:
+            raise ValueError(
+                f"cond_world must have shape [B, {self.cond_dim}], got {tuple(cond_world.shape)}."
+            )
+        bsz = int(cond_world.shape[0])
+        if bsz == 0:
+            out_dt = cond_world.dtype if cond_world.dtype.is_floating_point else torch.float32
+            return torch.zeros((0, self.chunk_size, self.action_dim), device=cond_world.device, dtype=out_dt)
+        if not bool(torch.isfinite(cond_world).all().item()):
+            raise ValueError("cond_world contains NaN or Inf values.")
+        idx = int(anchor_index)
+        if idx < 0 or idx >= int(self.antipodal_anchors.shape[0]):
+            raise ValueError(f"anchor_index={idx} out of range [0, {self.antipodal_anchors.shape[0] - 1}].")
+
+        net_dt = self.student_net[0].weight.dtype
+        work_dt = (
+            torch.float64
+            if (net_dt == torch.float64 or cond_world.dtype == torch.float64)
+            else torch.float32
+        )
+        with torch.amp.autocast(device_type=cond_world.device.type, enabled=False):
+            c_in = cond_world.to(dtype=net_dt)
+            e_in = self.antipodal_anchors[idx : idx + 1].to(device=cond_world.device, dtype=net_dt).expand(bsz, -1)
+            out = self.student_net(torch.cat([c_in, e_in], dim=-1)).to(dtype=work_dt)
+            if clamp_range is not None:
+                out = out.clamp(float(clamp_range[0]), float(clamp_range[1]))
+            out = out.view(bsz, self.chunk_size, self.action_dim)
+        ret_dt = cond_world.dtype if cond_world.dtype.is_floating_point else work_dt
+        return out.to(dtype=ret_dt)
+
+    def forward(
+        self,
+        cond_world: Tensor,
+        *,
+        anchor_index: int = 0,
+        clamp_range: tuple[float, float] | None = None,
+    ) -> Tensor:
+        return self.predict_one_step(cond_world, anchor_index=anchor_index, clamp_range=clamp_range)
+
+    @staticmethod
+    def _resolve_callable_dtype(fn: Callable[..., Tensor], fallback_dt: torch.dtype) -> torch.dtype:
+        if isinstance(fn, nn.Module):
+            for p in fn.parameters():
+                if p.dtype.is_floating_point:
+                    return p.dtype
+            for b in fn.buffers():
+                if b.dtype.is_floating_point:
+                    return b.dtype
+        return fallback_dt
+
+    @torch.no_grad()
+    def select_prag_teacher_branch(
+        self,
+        z_world: Tensor,
+        teacher_branches: Tensor,
+        predictor_fn: Callable[[Tensor, Tensor], Tensor],
+        idm_fn: Callable[[Tensor, Tensor], Tensor],
+        *,
+        u_world: Tensor | None = None,
+        horizon: int = 2,
+        anchor_preference_margin: float = 0.01,
+    ) -> tuple[Tensor, Tensor, Tensor]:
+        """Score `[B, K_br, T, M]` antipodal branches via `U_world`-projected `PRAG` cycle consistency."""
+        if z_world.ndim != 2 or int(z_world.shape[0]) < 1:
+            raise ValueError(f"z_world must have shape [B >= 1, D], got {tuple(z_world.shape)}.")
+        if not bool(torch.isfinite(z_world).all().item()):
+            raise ValueError("z_world contains NaN or Inf values.")
+        bsz, d_lat = int(z_world.shape[0]), int(z_world.shape[1])
+        if (
+            teacher_branches.ndim != 4
+            or int(teacher_branches.shape[0]) != bsz
+            or int(teacher_branches.shape[1]) < 1
+            or int(teacher_branches.shape[2]) != self.chunk_size
+            or int(teacher_branches.shape[3]) != self.action_dim
+        ):
+            raise ValueError(
+                f"teacher_branches must have shape [{bsz}, K_br >= 1, {self.chunk_size}, {self.action_dim}], "
+                f"got {tuple(teacher_branches.shape)}."
+            )
+        if teacher_branches.device != z_world.device:
+            raise ValueError("z_world and teacher_branches must reside on the same device.")
+
+        k_br = int(teacher_branches.shape[1])
+        h_eff = min(max(1, int(horizon)), self.chunk_size)
+        dev = z_world.device
+        work_dt = (
+            torch.float64
+            if (z_world.dtype == torch.float64 or teacher_branches.dtype == torch.float64)
+            else torch.float32
+        )
+        call_fallback_dt = z_world.dtype if z_world.dtype.is_floating_point else work_dt
+        pred_dt = self._resolve_callable_dtype(predictor_fn, call_fallback_dt)
+        idm_dt = self._resolve_callable_dtype(idm_fn, pred_dt)
+
+        with torch.amp.autocast(device_type=dev.type, enabled=False):
+            z0 = z_world.to(dtype=work_dt)
+            uw: Tensor | None = None
+            if u_world is not None:
+                if u_world.ndim != 2 or int(u_world.shape[0]) != d_lat:
+                    raise ValueError(f"u_world must have shape [{d_lat}, d_world], got {tuple(u_world.shape)}.")
+                if int(u_world.shape[1]) < 1:
+                    raise ValueError("u_world must have >= 1 column when provided.")
+                if not bool(torch.isfinite(u_world).all().item()):
+                    raise ValueError("u_world contains NaN or Inf values.")
+                uw = u_world.to(device=dev, dtype=work_dt)
+                z0 = (z0 @ uw) @ uw.T
+
+            branches_f = teacher_branches.to(dtype=work_dt)
+            finite_br_input = torch.isfinite(branches_f).all(dim=(-2, -1))  # [B, K_br]
+            branches_clean = torch.nan_to_num(branches_f, nan=0.0, posinf=0.0, neginf=0.0)
+            z_roll = z0.unsqueeze(1).expand(bsz, k_br, d_lat).reshape(bsz * k_br, d_lat)
+            cycle_err = torch.zeros((bsz * k_br,), device=dev, dtype=work_dt)
+
+            for t_i in range(h_eff):
+                a_step = branches_clean[:, :, t_i, :].reshape(bsz * k_br, self.action_dim)
+                z_next = predictor_fn(z_roll.to(dtype=pred_dt), a_step.to(dtype=pred_dt)).to(dtype=work_dt)
+                if uw is not None:
+                    z_next = (z_next @ uw) @ uw.T
+                a_back = idm_fn(z_roll.to(dtype=idm_dt), z_next.to(dtype=idm_dt)).to(dtype=work_dt)
+                cycle_err = cycle_err + (a_back - a_step).square().mean(dim=-1)
+                z_roll = z_next
+
+            cycle_err_mat = (cycle_err / float(h_eff)).view(bsz, k_br)
+            finite_br = finite_br_input & torch.isfinite(cycle_err_mat)
+            if not bool(finite_br.any(dim=1).all().item()):
+                raise ValueError(
+                    "All candidate teacher_branches produced non-finite values or PRAG cycle error for at least one sample."
+                )
+
+            scored = cycle_err_mat.clone()
+            if k_br > 1 and float(anchor_preference_margin) > 0.0:
+                scored[:, 1:] = scored[:, 1:] + float(anchor_preference_margin)
+            # Tiny deterministic tie-break toward lower branch index so exact ties pick branch 0 (+e_0)
+            scored = scored + (1.0e-7 * torch.arange(k_br, device=dev, dtype=work_dt).unsqueeze(0))
+            scored = torch.where(finite_br, scored, torch.full_like(scored, float("inf")))
+            best_idx = scored.argmin(dim=1)
+            row_ix = torch.arange(bsz, device=dev)
+            best_branch = branches_clean[row_ix, best_idx]
+            best_mse = cycle_err_mat[row_ix, best_idx]
+        return best_branch, best_idx, best_mse
+
+    def distillation_loss(
+        self,
+        cond_world: Tensor,
+        z_world: Tensor,
+        teacher_branches: Tensor,
+        predictor_fn: Callable[[Tensor, Tensor], Tensor],
+        idm_fn: Callable[[Tensor, Tensor], Tensor],
+        *,
+        target_chunk: Tensor | None = None,
+        u_world: Tensor | None = None,
+        teacher_mix: float = 0.35,
+        horizon: int = 2,
+        anchor_preference_margin: float = 0.01,
+        sample_weights: Tensor | None = None,
+        valid_mask: Tensor | None = None,
+        return_diagnostics: bool = False,
+    ) -> Tensor | tuple[Tensor, PRAGReflowDiagnostics]:
+        """Train 1-step Reflow student against `PRAG`-selected teacher branch (`Theorem 19.3`)."""
+        if not (math.isfinite(teacher_mix) and 0.0 <= float(teacher_mix) <= 1.0):
+            raise ValueError(f"teacher_mix must lie in [0.0, 1.0], got {teacher_mix!r}.")
+        if cond_world.ndim != 2 or int(cond_world.shape[1]) != self.cond_dim:
+            raise ValueError(
+                f"cond_world must have shape [B >= 1, {self.cond_dim}], got {tuple(cond_world.shape)}."
+            )
+        bsz = int(cond_world.shape[0])
+        if bsz < 1:
+            raise ValueError("distillation_loss requires batch size B >= 1.")
+        if not bool(torch.isfinite(cond_world).all().item()):
+            raise ValueError("cond_world contains NaN or Inf values.")
+
+        dev = cond_world.device
+        if valid_mask is not None:
+            if valid_mask.ndim not in (2, 3) or tuple(int(x) for x in valid_mask.shape[:2]) != (bsz, self.chunk_size):
+                raise ValueError(
+                    f"valid_mask must have shape [{bsz}, {self.chunk_size}] or "
+                    f"[{bsz}, {self.chunk_size}, 1|{self.action_dim}], got {tuple(valid_mask.shape)}."
+                )
+            if valid_mask.ndim == 3 and int(valid_mask.shape[2]) not in (1, self.action_dim):
+                raise ValueError(
+                    f"3D valid_mask last dim must be 1 or {self.action_dim}, got {int(valid_mask.shape[2])}."
+                )
+        if sample_weights is not None:
+            if sample_weights.ndim not in (1, 2) or int(sample_weights.numel()) != bsz or int(sample_weights.shape[0]) != bsz:
+                raise ValueError(
+                    f"sample_weights must have shape [{bsz}] or [{bsz}, 1], got {tuple(sample_weights.shape)}."
+                )
+
+        best_branch, _, best_mse = self.select_prag_teacher_branch(
+            z_world,
+            teacher_branches,
+            predictor_fn,
+            idm_fn,
+            u_world=u_world,
+            horizon=horizon,
+            anchor_preference_margin=anchor_preference_margin,
+        )
+
+        net_dt = self.student_net[0].weight.dtype
+        work_dt = (
+            torch.float64
+            if (
+                net_dt == torch.float64
+                or cond_world.dtype == torch.float64
+                or best_branch.dtype == torch.float64
+            )
+            else torch.float32
+        )
+        with torch.amp.autocast(device_type=dev.type, enabled=False):
+            best_branch_w = best_branch.to(dtype=work_dt)
+            k_br = int(teacher_branches.shape[1])
+            if k_br >= 2:
+                b0_raw = teacher_branches[:, 0].to(dtype=work_dt).reshape(bsz, -1)
+                b1_raw = teacher_branches[:, 1].to(dtype=work_dt).reshape(bsz, -1)
+                finite_01 = torch.isfinite(b0_raw).all(dim=-1) & torch.isfinite(b1_raw).all(dim=-1)
+                b0 = torch.nan_to_num(b0_raw, nan=0.0, posinf=0.0, neginf=0.0)
+                b1 = torch.nan_to_num(b1_raw, nan=0.0, posinf=0.0, neginf=0.0)
+                cos_01 = F.cosine_similarity(b0, b1, dim=-1, eps=1.0e-6)
+                is_bifurcated = (~finite_01) | (cos_01 < self.bifurcation_cos_cutoff)
+            else:
+                is_bifurcated = torch.zeros((bsz,), device=dev, dtype=torch.bool)
+
+            if target_chunk is None:
+                eff_mix = torch.ones((bsz, 1, 1), device=dev, dtype=work_dt)
+                a_target = best_branch_w
+            else:
+                if target_chunk.shape != (bsz, self.chunk_size, self.action_dim) or target_chunk.device != dev:
+                    raise ValueError(
+                        f"target_chunk must match shape {(bsz, self.chunk_size, self.action_dim)} on {dev}, "
+                        f"got {tuple(target_chunk.shape)}@{target_chunk.device}."
+                    )
+                if not bool(torch.isfinite(target_chunk).all().item()):
+                    raise ValueError("target_chunk contains NaN or Inf values.")
+                base_mix = torch.full((bsz,), float(teacher_mix), device=dev, dtype=work_dt)
+                # Automatic bifurcation guard (Theorem 19.3): use 100% PRAG-selected branch on symmetric modes!
+                eff_mix = torch.where(is_bifurcated, torch.ones_like(base_mix), base_mix).view(bsz, 1, 1)
+                a_target = (1.0 - eff_mix) * target_chunk.to(dtype=work_dt) + eff_mix * best_branch_w
+
+            pred_stu = self.predict_one_step(cond_world.to(dtype=work_dt), anchor_index=0)
+            per_elem = F.smooth_l1_loss(pred_stu, a_target, beta=self.smooth_l1_beta, reduction="none")
+
+            if valid_mask is not None:
+                vm = valid_mask.to(device=dev, dtype=work_dt)
+                if vm.ndim == 2:
+                    vm = vm.unsqueeze(-1)
+                vm_b = vm.expand_as(per_elem)
+                row_den = vm_b.sum(dim=(-2, -1))
+                per_row = (per_elem * vm_b).sum(dim=(-2, -1)) / row_den.clamp_min(1.0)
+                row_has_valid = (row_den > 0.0).to(dtype=work_dt)
+            else:
+                per_row = per_elem.mean(dim=(-2, -1))
+                row_has_valid = torch.ones((bsz,), device=dev, dtype=work_dt)
+
+            if sample_weights is not None:
+                sw = sample_weights.reshape(bsz).to(device=dev, dtype=work_dt).clamp_min(0.0) * row_has_valid
+                loss = (per_row * sw).sum() / sw.sum().clamp_min(1.0e-6)
+            elif valid_mask is not None:
+                loss = (per_row * row_has_valid).sum() / row_has_valid.sum().clamp_min(1.0)
+            else:
+                loss = per_row.mean()
+
+        if return_diagnostics:
+            diag = PRAGReflowDiagnostics(
+                loss_total=float(loss.detach().item()),
+                prag_selected_cycle_mse=float(best_mse.mean().item()),
+                bifurcated_fraction=float(is_bifurcated.to(dtype=torch.float32).mean().item()),
+                effective_teacher_mix=float(eff_mix.mean().item()),
+                student_action_rms=float(pred_stu.detach().square().mean().sqrt().item()),
+            )
+            return loss, diag
+        return loss

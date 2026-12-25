@@ -94,11 +94,14 @@ from jepa_gramreg.numerics import (
     temporal_variance_fraction,
 )
 from jepa_gramreg.subspace_flow import (
+    ContactGuardedQuenchDiagnostics,
     ContactTransitiveDiagnostics,
     DualResidualActionGrounder,
     DualResidualDiagnostics,
     GramianSubspaceFlowPredictor,
     KalmanSubspaceDiagnostics,
+    PRAGReflowActionDistiller,
+    PRAGReflowDiagnostics,
     ProcrustesSubspaceAnchor,
     SubspaceFlowDiagnostics,
     SubspaceRankDiagnostics,
@@ -107,9 +110,10 @@ from jepa_gramreg.subspace_flow import (
     infer_controllable_subspace,
     infer_kalman_task_subspace,
     prag_residual_action_loss,
+    selective_contact_nullspace_mask,
 )
 
-__version__ = "1.6.1"
+__version__ = "1.7.0"
 
 __all__ = [
     "__version__",
@@ -121,6 +125,7 @@ __all__ = [
     "BeliefFilterDiagnostics",
     "BlockSumRoundTripDriftTrigger",
     "ComplementaryStereoDiagnostics",
+    "ContactGuardedQuenchDiagnostics",
     "ContactTransitiveDiagnostics",
     "ContactTransitiveGramReg",
     "ContactTransitiveGramRegDiagnostics",
@@ -156,6 +161,8 @@ __all__ = [
     "MultiTaskSharedActuatorGramReg",
     "MultiTaskSubspaceDiagnostics",
     "NullspaceGramianAdapter",
+    "PRAGReflowActionDistiller",
+    "PRAGReflowDiagnostics",
     "PretrainedViTGramRegAdapter",
     "ProcrustesSubspaceAnchor",
     "RiccatiResult",
@@ -196,6 +203,7 @@ __all__ = [
     "require_upstream_license_opt_in",
     "resolve_lerobot_image_key",
     "safe_symmetric_eigh",
+    "selective_contact_nullspace_mask",
     "solve_discrete_lqr_guarded",
     "temporal_variance_fraction",
     "visible_masked_patch_loss",

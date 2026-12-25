@@ -75,7 +75,7 @@ MIT code, 10-page preprint, live Space, and 1-click Colab in the reply below.
 
 **Post 2 (immediate self-reply with links):**
 Open-source release (`jepa-gramreg v1.1.0`, MIT, 56 unit tests, 13 Lean 4.36.0 theorems with `0 sorry`):
-- Paper 2 Preprint (Zenodo DOI): https://doi.org/10.5281/zenodo.25464878
+- Paper 2 Preprint (Zenodo DOI): https://doi.org/10.5281/zenodo.25627149
 - GitHub + 10-page Paper 2 PDF: https://github.com/TPFLegionaire/jepa-gramre/releases/tag/v1.1.0
 - Live Hugging Face Space: https://huggingface.co/spaces/ManuelBoissiere/jepa-gramreg
 - Visual Google Colab Quickstart (~10s on CPU): https://colab.research.google.com/github/TPFLegionaire/jepa-gramre/blob/main/notebooks/jepa_gramreg_quickstart.ipynb
@@ -94,7 +94,7 @@ In `v1.1.0`, we introduce Contact-Transitive Controllability (`ContactTransitive
 - Rescues passive physical objects from sparse undirected collisions via a Fisher-Wachter contact-to-free innovation ratio paired with causal actuator impulse alignment, while rejecting bursty Noisy-TVs and slow wallpaper.
 - Lifts `16D -> 8D` random-play 2-object sequential reach under flipped lighting from `0.0%-0.6%` across 8 baselines to `83.0% +/- 18.1%` (`Obj R2 = 0.994`, `Arm R2 = 0.988`, `0.5%` nuisance, exact `2 + 4 = 6` world rank on `5/5` seeds) and ranks `#1` of all 9 methods on `DINOv2-S/14` random-play closed-loop `PushT` (`24.6%` IoU, resting T-block `R2 = 0.865`, `7.2x` `v1.0.1`).
 
-Paper 2 Zenodo Preprint DOI: https://doi.org/10.5281/zenodo.25464878
+Paper 2 Zenodo Preprint DOI: https://doi.org/10.5281/zenodo.25627149
 GitHub v1.1.0 Release & 10-page Preprint PDF: https://github.com/TPFLegionaire/jepa-gramre/releases/tag/v1.1.0
 Interactive Hugging Face Space: https://huggingface.co/spaces/ManuelBoissiere/jepa-gramreg
 Visual Google Colab Quickstart: https://colab.research.google.com/github/TPFLegionaire/jepa-gramre/blob/main/notebooks/jepa_gramreg_quickstart.ipynb
@@ -113,7 +113,7 @@ Hi `LeRobot` team and community,
 
 Sharing a standalone MIT-licensed PyTorch plugin (`jepa-gramreg v1.1.0`, 56 tests, 13 Lean 4.36.0 theorems) providing action-conditioned JEPA world-model regularization, episode-boundary transition extraction, reward-free random-play object discovery (`use_contact_transitive=True`), and visual Latent-MPC / CEM planning directly on `LeRobotDataset` batches:
 
-- **Paper 2 Preprint (Zenodo DOI):** https://doi.org/10.5281/zenodo.25464878
+- **Paper 2 Preprint (Zenodo DOI):** https://doi.org/10.5281/zenodo.25627149
 - **Repository & v1.1.0 Release:** https://github.com/TPFLegionaire/jepa-gramre/releases/tag/v1.1.0
 - **Live Gradio Space:** https://huggingface.co/spaces/ManuelBoissiere/jepa-gramreg
 - **10s Visual Colab Quickstart:** https://colab.research.google.com/github/TPFLegionaire/jepa-gramre/blob/main/notebooks/jepa_gramreg_quickstart.ipynb
@@ -132,7 +132,7 @@ Hi team,
 
 Thank you for open-sourcing `lejepa`, `le-wm`, `stable-worldmodel`, and your 2026 identifiability and sensorimotor papers (`SMWM` `arXiv:2606.20104`, `LpWM` `arXiv:2608.22764`, `Task Priors` `arXiv:2507.09871`). Building directly on your ecosystem, we released `jepa-gramreg v1.1.0` (`MIT` license, `torch` + `numpy` core, 13 kernel-checked Lean 4.36.0 theorems with `0 sorry`):
 
-- **Paper 2 Preprint (Zenodo DOI):** https://doi.org/10.5281/zenodo.25464878
+- **Paper 2 Preprint (Zenodo DOI):** https://doi.org/10.5281/zenodo.25627149
 - **GitHub & 10-page Preprint:** https://github.com/TPFLegionaire/jepa-gramre/releases/tag/v1.1.0
 - **Live HF Space:** https://huggingface.co/spaces/ManuelBoissiere/jepa-gramreg
 - **Visual Colab Quickstart:** https://colab.research.google.com/github/TPFLegionaire/jepa-gramre/blob/main/notebooks/jepa_gramreg_quickstart.ipynb

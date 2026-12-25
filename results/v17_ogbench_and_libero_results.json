@@ -1,0 +1,1531 @@
+{
+  "benchmark": "jepa-gramreg v1.7.0 & lerobot-policy-jepa-gramreg v0.7.0 Official OGBench & LIBERO-Core 3D Head-to-Head",
+  "version": "1.7.0",
+  "quick_mode": false,
+  "seeds": [
+    11,
+    23,
+    37,
+    53,
+    71
+  ],
+  "device": "NVIDIA GeForce RTX 3090",
+  "elapsed_sec": 5419.7,
+  "suite_b1_ogbench": {
+    "visual-cube-single-v0": {
+      "elapsed_sec": 790.4,
+      "dataset_transitions": 2200,
+      "methods": {
+        "lewm_sigreg": {
+          "privilege_tier": "zero_privilege_rgb_proprio",
+          "clean_sr_pct": {
+            "mean": 51.11,
+            "std": 11.33,
+            "median": 55.56,
+            "min": 33.33,
+            "max": 66.67,
+            "per_seed": [
+              55.56,
+              66.67,
+              44.44,
+              55.56,
+              33.33
+            ]
+          },
+          "sim2wild_shift_sr_pct": {
+            "mean": 33.33,
+            "std": 7.03,
+            "median": 33.33,
+            "min": 22.22,
+            "max": 44.44,
+            "per_seed": [
+              22.22,
+              33.33,
+              44.44,
+              33.33,
+              33.33
+            ]
+          },
+          "pip_distractor_sr_pct": {
+            "mean": 44.44,
+            "std": 7.03,
+            "median": 44.44,
+            "min": 33.33,
+            "max": 55.56,
+            "per_seed": [
+              44.44,
+              44.44,
+              44.44,
+              55.56,
+              33.33
+            ]
+          },
+          "object_linear_probe_r2_pct": {
+            "mean": 84.89,
+            "std": 8.15,
+            "median": 88.91,
+            "min": 70.52,
+            "max": 92.84,
+            "per_seed": [
+              90.74,
+              92.84,
+              70.52,
+              88.91,
+              81.45
+            ]
+          },
+          "step_latency_ms": {
+            "mean": 4.48,
+            "std": 0.55,
+            "median": 4.13,
+            "min": 3.94,
+            "max": 5.36,
+            "per_seed": [
+              3.94,
+              4.89,
+              5.36,
+              4.13,
+              4.1
+            ]
+          },
+          "inferred_world_rank": 32.0,
+          "episodes_evaluated": 135,
+          "error_count": 0
+        },
+        "delta_jepa_orag": {
+          "privilege_tier": "zero_privilege_rgb_proprio",
+          "clean_sr_pct": {
+            "mean": 33.33,
+            "std": 22.22,
+            "median": 33.33,
+            "min": 0.0,
+            "max": 66.67,
+            "per_seed": [
+              33.33,
+              22.22,
+              44.44,
+              66.67,
+              0.0
+            ]
+          },
+          "sim2wild_shift_sr_pct": {
+            "mean": 13.33,
+            "std": 10.89,
+            "median": 11.11,
+            "min": 0.0,
+            "max": 33.33,
+            "per_seed": [
+              11.11,
+              11.11,
+              11.11,
+              33.33,
+              0.0
+            ]
+          },
+          "pip_distractor_sr_pct": {
+            "mean": 37.78,
+            "std": 23.93,
+            "median": 44.44,
+            "min": 0.0,
+            "max": 66.67,
+            "per_seed": [
+              44.44,
+              22.22,
+              66.67,
+              55.56,
+              0.0
+            ]
+          },
+          "object_linear_probe_r2_pct": {
+            "mean": 86.01,
+            "std": 13.92,
+            "median": 94.95,
+            "min": 61.52,
+            "max": 97.85,
+            "per_seed": [
+              96.3,
+              79.41,
+              94.95,
+              97.85,
+              61.52
+            ]
+          },
+          "step_latency_ms": {
+            "mean": 5.12,
+            "std": 0.34,
+            "median": 5.1,
+            "min": 4.7,
+            "max": 5.65,
+            "per_seed": [
+              5.1,
+              5.3,
+              5.65,
+              4.7,
+              4.83
+            ]
+          },
+          "inferred_world_rank": 32.0,
+          "episodes_evaluated": 135,
+          "error_count": 0
+        },
+        "res_jepa_zero_priv": {
+          "privilege_tier": "zero_privilege_rgb_proprio",
+          "clean_sr_pct": {
+            "mean": 35.56,
+            "std": 21.55,
+            "median": 22.22,
+            "min": 11.11,
+            "max": 66.67,
+            "per_seed": [
+              22.22,
+              55.56,
+              22.22,
+              66.67,
+              11.11
+            ]
+          },
+          "sim2wild_shift_sr_pct": {
+            "mean": 20.0,
+            "std": 12.96,
+            "median": 22.22,
+            "min": 0.0,
+            "max": 33.33,
+            "per_seed": [
+              0.0,
+              33.33,
+              33.33,
+              22.22,
+              11.11
+            ]
+          },
+          "pip_distractor_sr_pct": {
+            "mean": 42.22,
+            "std": 21.55,
+            "median": 33.33,
+            "min": 11.11,
+            "max": 66.67,
+            "per_seed": [
+              33.33,
+              66.67,
+              33.33,
+              66.67,
+              11.11
+            ]
+          },
+          "object_linear_probe_r2_pct": {
+            "mean": 83.89,
+            "std": 15.67,
+            "median": 94.37,
+            "min": 56.84,
+            "max": 96.47,
+            "per_seed": [
+              96.39,
+              94.37,
+              75.38,
+              96.47,
+              56.84
+            ]
+          },
+          "step_latency_ms": {
+            "mean": 5.06,
+            "std": 0.27,
+            "median": 5.0,
+            "min": 4.73,
+            "max": 5.55,
+            "per_seed": [
+              5.0,
+              4.73,
+              5.55,
+              5.01,
+              5.0
+            ]
+          },
+          "inferred_world_rank": 32.0,
+          "episodes_evaluated": 135,
+          "error_count": 0
+        },
+        "res_jepa_privileged_oracle": {
+          "privilege_tier": "privileged_oracle_3d_train",
+          "clean_sr_pct": {
+            "mean": 62.22,
+            "std": 15.07,
+            "median": 55.56,
+            "min": 44.44,
+            "max": 88.89,
+            "per_seed": [
+              44.44,
+              88.89,
+              55.56,
+              66.67,
+              55.56
+            ]
+          },
+          "sim2wild_shift_sr_pct": {
+            "mean": 15.56,
+            "std": 15.07,
+            "median": 11.11,
+            "min": 0.0,
+            "max": 44.44,
+            "per_seed": [
+              11.11,
+              11.11,
+              11.11,
+              44.44,
+              0.0
+            ]
+          },
+          "pip_distractor_sr_pct": {
+            "mean": 62.22,
+            "std": 13.33,
+            "median": 55.56,
+            "min": 55.56,
+            "max": 88.89,
+            "per_seed": [
+              55.56,
+              88.89,
+              55.56,
+              55.56,
+              55.56
+            ]
+          },
+          "object_linear_probe_r2_pct": {
+            "mean": 97.63,
+            "std": 0.8,
+            "median": 97.46,
+            "min": 96.33,
+            "max": 98.54,
+            "per_seed": [
+              97.46,
+              98.54,
+              97.43,
+              96.33,
+              98.39
+            ]
+          },
+          "step_latency_ms": {
+            "mean": 4.88,
+            "std": 0.2,
+            "median": 4.8,
+            "min": 4.68,
+            "max": 5.21,
+            "per_seed": [
+              4.72,
+              4.68,
+              5.21,
+              4.8,
+              4.97
+            ]
+          },
+          "inferred_world_rank": 32.0,
+          "episodes_evaluated": 135,
+          "error_count": 0
+        },
+        "gramreg_v17_zero_priv": {
+          "privilege_tier": "zero_privilege_rgb_proprio",
+          "clean_sr_pct": {
+            "mean": 62.22,
+            "std": 15.07,
+            "median": 55.56,
+            "min": 44.44,
+            "max": 88.89,
+            "per_seed": [
+              44.44,
+              66.67,
+              55.56,
+              88.89,
+              55.56
+            ]
+          },
+          "sim2wild_shift_sr_pct": {
+            "mean": 8.89,
+            "std": 8.31,
+            "median": 11.11,
+            "min": 0.0,
+            "max": 22.22,
+            "per_seed": [
+              22.22,
+              11.11,
+              0.0,
+              11.11,
+              0.0
+            ]
+          },
+          "pip_distractor_sr_pct": {
+            "mean": 57.78,
+            "std": 19.12,
+            "median": 55.56,
+            "min": 33.33,
+            "max": 88.89,
+            "per_seed": [
+              33.33,
+              66.67,
+              44.44,
+              88.89,
+              55.56
+            ]
+          },
+          "object_linear_probe_r2_pct": {
+            "mean": 94.5,
+            "std": 2.04,
+            "median": 94.72,
+            "min": 90.9,
+            "max": 96.73,
+            "per_seed": [
+              96.11,
+              94.06,
+              90.9,
+              96.73,
+              94.72
+            ]
+          },
+          "step_latency_ms": {
+            "mean": 2.87,
+            "std": 0.19,
+            "median": 2.8,
+            "min": 2.61,
+            "max": 3.1,
+            "per_seed": [
+              2.8,
+              2.61,
+              3.1,
+              3.07,
+              2.79
+            ]
+          },
+          "inferred_world_rank": 22.6,
+          "episodes_evaluated": 135,
+          "error_count": 0
+        }
+      }
+    },
+    "visual-scene-v0": {
+      "elapsed_sec": 1601.7,
+      "dataset_transitions": 3000,
+      "methods": {
+        "lewm_sigreg": {
+          "privilege_tier": "zero_privilege_rgb_proprio",
+          "clean_sr_pct": {
+            "mean": 24.44,
+            "std": 8.31,
+            "median": 22.22,
+            "min": 11.11,
+            "max": 33.33,
+            "per_seed": [
+              33.33,
+              22.22,
+              22.22,
+              11.11,
+              33.33
+            ]
+          },
+          "sim2wild_shift_sr_pct": {
+            "mean": 13.33,
+            "std": 12.96,
+            "median": 11.11,
+            "min": 0.0,
+            "max": 33.33,
+            "per_seed": [
+              0.0,
+              22.22,
+              11.11,
+              0.0,
+              33.33
+            ]
+          },
+          "pip_distractor_sr_pct": {
+            "mean": 22.22,
+            "std": 7.03,
+            "median": 22.22,
+            "min": 11.11,
+            "max": 33.33,
+            "per_seed": [
+              11.11,
+              22.22,
+              33.33,
+              22.22,
+              22.22
+            ]
+          },
+          "object_linear_probe_r2_pct": {
+            "mean": 89.75,
+            "std": 4.05,
+            "median": 91.5,
+            "min": 81.83,
+            "max": 92.62,
+            "per_seed": [
+              81.83,
+              91.5,
+              92.53,
+              92.62,
+              90.29
+            ]
+          },
+          "step_latency_ms": {
+            "mean": 4.17,
+            "std": 0.44,
+            "median": 3.94,
+            "min": 3.88,
+            "max": 5.04,
+            "per_seed": [
+              3.88,
+              3.92,
+              5.04,
+              3.94,
+              4.07
+            ]
+          },
+          "inferred_world_rank": 32.0,
+          "episodes_evaluated": 135,
+          "error_count": 0
+        },
+        "delta_jepa_orag": {
+          "privilege_tier": "zero_privilege_rgb_proprio",
+          "clean_sr_pct": {
+            "mean": 22.22,
+            "std": 7.03,
+            "median": 22.22,
+            "min": 11.11,
+            "max": 33.33,
+            "per_seed": [
+              11.11,
+              22.22,
+              22.22,
+              22.22,
+              33.33
+            ]
+          },
+          "sim2wild_shift_sr_pct": {
+            "mean": 15.56,
+            "std": 15.07,
+            "median": 11.11,
+            "min": 0.0,
+            "max": 33.33,
+            "per_seed": [
+              33.33,
+              33.33,
+              11.11,
+              0.0,
+              0.0
+            ]
+          },
+          "pip_distractor_sr_pct": {
+            "mean": 28.89,
+            "std": 8.89,
+            "median": 22.22,
+            "min": 22.22,
+            "max": 44.44,
+            "per_seed": [
+              22.22,
+              22.22,
+              22.22,
+              33.33,
+              44.44
+            ]
+          },
+          "object_linear_probe_r2_pct": {
+            "mean": 91.89,
+            "std": 1.06,
+            "median": 92.3,
+            "min": 89.91,
+            "max": 93.07,
+            "per_seed": [
+              92.32,
+              92.3,
+              93.07,
+              89.91,
+              91.87
+            ]
+          },
+          "step_latency_ms": {
+            "mean": 5.55,
+            "std": 0.61,
+            "median": 5.73,
+            "min": 4.85,
+            "max": 6.51,
+            "per_seed": [
+              4.92,
+              5.73,
+              5.75,
+              6.51,
+              4.85
+            ]
+          },
+          "inferred_world_rank": 32.0,
+          "episodes_evaluated": 135,
+          "error_count": 0
+        },
+        "res_jepa_zero_priv": {
+          "privilege_tier": "zero_privilege_rgb_proprio",
+          "clean_sr_pct": {
+            "mean": 17.78,
+            "std": 11.33,
+            "median": 22.22,
+            "min": 0.0,
+            "max": 33.33,
+            "per_seed": [
+              22.22,
+              0.0,
+              22.22,
+              33.33,
+              11.11
+            ]
+          },
+          "sim2wild_shift_sr_pct": {
+            "mean": 13.33,
+            "std": 8.31,
+            "median": 11.11,
+            "min": 0.0,
+            "max": 22.22,
+            "per_seed": [
+              22.22,
+              11.11,
+              11.11,
+              0.0,
+              22.22
+            ]
+          },
+          "pip_distractor_sr_pct": {
+            "mean": 20.0,
+            "std": 16.33,
+            "median": 11.11,
+            "min": 0.0,
+            "max": 44.44,
+            "per_seed": [
+              33.33,
+              0.0,
+              11.11,
+              44.44,
+              11.11
+            ]
+          },
+          "object_linear_probe_r2_pct": {
+            "mean": 92.59,
+            "std": 0.22,
+            "median": 92.6,
+            "min": 92.23,
+            "max": 92.93,
+            "per_seed": [
+              92.93,
+              92.66,
+              92.6,
+              92.23,
+              92.55
+            ]
+          },
+          "step_latency_ms": {
+            "mean": 5.51,
+            "std": 0.91,
+            "median": 5.33,
+            "min": 4.6,
+            "max": 7.18,
+            "per_seed": [
+              7.18,
+              5.61,
+              5.33,
+              4.6,
+              4.81
+            ]
+          },
+          "inferred_world_rank": 32.0,
+          "episodes_evaluated": 135,
+          "error_count": 0
+        },
+        "res_jepa_privileged_oracle": {
+          "privilege_tier": "privileged_oracle_3d_train",
+          "clean_sr_pct": {
+            "mean": 22.22,
+            "std": 7.03,
+            "median": 22.22,
+            "min": 11.11,
+            "max": 33.33,
+            "per_seed": [
+              11.11,
+              22.22,
+              33.33,
+              22.22,
+              22.22
+            ]
+          },
+          "sim2wild_shift_sr_pct": {
+            "mean": 8.89,
+            "std": 10.89,
+            "median": 0.0,
+            "min": 0.0,
+            "max": 22.22,
+            "per_seed": [
+              22.22,
+              0.0,
+              22.22,
+              0.0,
+              0.0
+            ]
+          },
+          "pip_distractor_sr_pct": {
+            "mean": 24.44,
+            "std": 12.96,
+            "median": 22.22,
+            "min": 11.11,
+            "max": 44.44,
+            "per_seed": [
+              22.22,
+              11.11,
+              33.33,
+              44.44,
+              11.11
+            ]
+          },
+          "object_linear_probe_r2_pct": {
+            "mean": 95.1,
+            "std": 2.01,
+            "median": 94.92,
+            "min": 92.87,
+            "max": 98.55,
+            "per_seed": [
+              98.55,
+              93.42,
+              94.92,
+              95.75,
+              92.87
+            ]
+          },
+          "step_latency_ms": {
+            "mean": 5.53,
+            "std": 0.63,
+            "median": 5.88,
+            "min": 4.63,
+            "max": 6.15,
+            "per_seed": [
+              5.88,
+              4.63,
+              6.06,
+              6.15,
+              4.93
+            ]
+          },
+          "inferred_world_rank": 32.0,
+          "episodes_evaluated": 135,
+          "error_count": 0
+        },
+        "gramreg_v17_zero_priv": {
+          "privilege_tier": "zero_privilege_rgb_proprio",
+          "clean_sr_pct": {
+            "mean": 6.67,
+            "std": 8.89,
+            "median": 0.0,
+            "min": 0.0,
+            "max": 22.22,
+            "per_seed": [
+              0.0,
+              11.11,
+              0.0,
+              22.22,
+              0.0
+            ]
+          },
+          "sim2wild_shift_sr_pct": {
+            "mean": 0.0,
+            "std": 0.0,
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "per_seed": [
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0
+            ]
+          },
+          "pip_distractor_sr_pct": {
+            "mean": 11.11,
+            "std": 17.21,
+            "median": 0.0,
+            "min": 0.0,
+            "max": 44.44,
+            "per_seed": [
+              0.0,
+              11.11,
+              0.0,
+              44.44,
+              0.0
+            ]
+          },
+          "object_linear_probe_r2_pct": {
+            "mean": 95.67,
+            "std": 0.74,
+            "median": 95.95,
+            "min": 94.33,
+            "max": 96.38,
+            "per_seed": [
+              95.95,
+              96.38,
+              94.33,
+              95.43,
+              96.25
+            ]
+          },
+          "step_latency_ms": {
+            "mean": 3.01,
+            "std": 0.39,
+            "median": 2.86,
+            "min": 2.71,
+            "max": 3.77,
+            "per_seed": [
+              3.77,
+              2.71,
+              2.87,
+              2.86,
+              2.82
+            ]
+          },
+          "inferred_world_rank": 30.4,
+          "episodes_evaluated": 135,
+          "error_count": 0
+        }
+      }
+    }
+  },
+  "suite_b2_libero_core": {
+    "libero_multi_object_pickplace": {
+      "robosuite_env": "PickPlace",
+      "elapsed_sec": 1178.7,
+      "dataset_transitions": 1800,
+      "methods": {
+        "sphere_jepa_sadl": {
+          "clean_sr_pct": {
+            "mean": 0.0,
+            "std": 0.0,
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "per_seed": [
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0
+            ]
+          },
+          "libero_plus_shift_sr_pct": {
+            "mean": 0.0,
+            "std": 0.0,
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "per_seed": [
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0
+            ]
+          },
+          "blackout_40pct_sr_pct": {
+            "mean": 0.0,
+            "std": 0.0,
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "per_seed": [
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0
+            ]
+          },
+          "step_latency_ms": {
+            "mean": 1.68,
+            "std": 0.12,
+            "median": 1.64,
+            "min": 1.59,
+            "max": 1.91,
+            "per_seed": [
+              1.61,
+              1.59,
+              1.64,
+              1.66,
+              1.91
+            ]
+          },
+          "episodes_evaluated": 60,
+          "error_count": 0
+        },
+        "dino_wm_dualcam": {
+          "clean_sr_pct": {
+            "mean": 30.0,
+            "std": 18.71,
+            "median": 25.0,
+            "min": 0.0,
+            "max": 50.0,
+            "per_seed": [
+              0.0,
+              25.0,
+              25.0,
+              50.0,
+              50.0
+            ]
+          },
+          "libero_plus_shift_sr_pct": {
+            "mean": 0.0,
+            "std": 0.0,
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "per_seed": [
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0
+            ]
+          },
+          "blackout_40pct_sr_pct": {
+            "mean": 0.0,
+            "std": 0.0,
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "per_seed": [
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0
+            ]
+          },
+          "step_latency_ms": {
+            "mean": 9.1,
+            "std": 0.59,
+            "median": 8.88,
+            "min": 8.32,
+            "max": 9.84,
+            "per_seed": [
+              9.72,
+              9.84,
+              8.32,
+              8.74,
+              8.88
+            ]
+          },
+          "episodes_evaluated": 60,
+          "error_count": 0
+        },
+        "sigreg_flow_8step": {
+          "clean_sr_pct": {
+            "mean": 15.0,
+            "std": 20.0,
+            "median": 0.0,
+            "min": 0.0,
+            "max": 50.0,
+            "per_seed": [
+              0.0,
+              25.0,
+              0.0,
+              50.0,
+              0.0
+            ]
+          },
+          "libero_plus_shift_sr_pct": {
+            "mean": 0.0,
+            "std": 0.0,
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "per_seed": [
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0
+            ]
+          },
+          "blackout_40pct_sr_pct": {
+            "mean": 0.0,
+            "std": 0.0,
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "per_seed": [
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0
+            ]
+          },
+          "step_latency_ms": {
+            "mean": 5.15,
+            "std": 0.26,
+            "median": 5.1,
+            "min": 4.75,
+            "max": 5.51,
+            "per_seed": [
+              5.51,
+              4.75,
+              5.1,
+              5.34,
+              5.05
+            ]
+          },
+          "episodes_evaluated": 60,
+          "error_count": 0
+        },
+        "gramreg_v17_lerobot_v07": {
+          "clean_sr_pct": {
+            "mean": 20.0,
+            "std": 18.71,
+            "median": 25.0,
+            "min": 0.0,
+            "max": 50.0,
+            "per_seed": [
+              50.0,
+              0.0,
+              0.0,
+              25.0,
+              25.0
+            ]
+          },
+          "libero_plus_shift_sr_pct": {
+            "mean": 0.0,
+            "std": 0.0,
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "per_seed": [
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0
+            ]
+          },
+          "blackout_40pct_sr_pct": {
+            "mean": 30.0,
+            "std": 18.71,
+            "median": 25.0,
+            "min": 0.0,
+            "max": 50.0,
+            "per_seed": [
+              25.0,
+              0.0,
+              50.0,
+              50.0,
+              25.0
+            ]
+          },
+          "step_latency_ms": {
+            "mean": 3.65,
+            "std": 0.23,
+            "median": 3.53,
+            "min": 3.45,
+            "max": 4.05,
+            "per_seed": [
+              3.74,
+              3.45,
+              3.48,
+              4.05,
+              3.53
+            ]
+          },
+          "episodes_evaluated": 60,
+          "error_count": 0
+        }
+      }
+    },
+    "libero_causal_door": {
+      "robosuite_env": "Door",
+      "elapsed_sec": 939.7,
+      "dataset_transitions": 1800,
+      "methods": {
+        "sphere_jepa_sadl": {
+          "clean_sr_pct": {
+            "mean": 65.0,
+            "std": 25.5,
+            "median": 75.0,
+            "min": 25.0,
+            "max": 100.0,
+            "per_seed": [
+              25.0,
+              50.0,
+              75.0,
+              75.0,
+              100.0
+            ]
+          },
+          "libero_plus_shift_sr_pct": {
+            "mean": 20.0,
+            "std": 40.0,
+            "median": 0.0,
+            "min": 0.0,
+            "max": 100.0,
+            "per_seed": [
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              100.0
+            ]
+          },
+          "blackout_40pct_sr_pct": {
+            "mean": 35.0,
+            "std": 33.91,
+            "median": 25.0,
+            "min": 0.0,
+            "max": 100.0,
+            "per_seed": [
+              0.0,
+              25.0,
+              25.0,
+              25.0,
+              100.0
+            ]
+          },
+          "step_latency_ms": {
+            "mean": 1.74,
+            "std": 0.08,
+            "median": 1.76,
+            "min": 1.64,
+            "max": 1.84,
+            "per_seed": [
+              1.84,
+              1.78,
+              1.76,
+              1.64,
+              1.65
+            ]
+          },
+          "episodes_evaluated": 60,
+          "error_count": 0
+        },
+        "dino_wm_dualcam": {
+          "clean_sr_pct": {
+            "mean": 80.0,
+            "std": 18.71,
+            "median": 75.0,
+            "min": 50.0,
+            "max": 100.0,
+            "per_seed": [
+              50.0,
+              75.0,
+              100.0,
+              75.0,
+              100.0
+            ]
+          },
+          "libero_plus_shift_sr_pct": {
+            "mean": 65.0,
+            "std": 30.0,
+            "median": 50.0,
+            "min": 25.0,
+            "max": 100.0,
+            "per_seed": [
+              25.0,
+              50.0,
+              100.0,
+              50.0,
+              100.0
+            ]
+          },
+          "blackout_40pct_sr_pct": {
+            "mean": 0.0,
+            "std": 0.0,
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "per_seed": [
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0
+            ]
+          },
+          "step_latency_ms": {
+            "mean": 9.59,
+            "std": 0.45,
+            "median": 9.6,
+            "min": 8.92,
+            "max": 10.33,
+            "per_seed": [
+              9.65,
+              9.6,
+              10.33,
+              8.92,
+              9.44
+            ]
+          },
+          "episodes_evaluated": 60,
+          "error_count": 0
+        },
+        "sigreg_flow_8step": {
+          "clean_sr_pct": {
+            "mean": 70.0,
+            "std": 29.15,
+            "median": 75.0,
+            "min": 25.0,
+            "max": 100.0,
+            "per_seed": [
+              25.0,
+              50.0,
+              100.0,
+              75.0,
+              100.0
+            ]
+          },
+          "libero_plus_shift_sr_pct": {
+            "mean": 40.0,
+            "std": 33.91,
+            "median": 25.0,
+            "min": 0.0,
+            "max": 100.0,
+            "per_seed": [
+              25.0,
+              25.0,
+              100.0,
+              50.0,
+              0.0
+            ]
+          },
+          "blackout_40pct_sr_pct": {
+            "mean": 5.0,
+            "std": 10.0,
+            "median": 0.0,
+            "min": 0.0,
+            "max": 25.0,
+            "per_seed": [
+              0.0,
+              0.0,
+              0.0,
+              25.0,
+              0.0
+            ]
+          },
+          "step_latency_ms": {
+            "mean": 5.39,
+            "std": 0.53,
+            "median": 5.44,
+            "min": 4.82,
+            "max": 6.27,
+            "per_seed": [
+              6.27,
+              5.44,
+              5.53,
+              4.89,
+              4.82
+            ]
+          },
+          "episodes_evaluated": 60,
+          "error_count": 0
+        },
+        "gramreg_v17_lerobot_v07": {
+          "clean_sr_pct": {
+            "mean": 60.0,
+            "std": 33.91,
+            "median": 50.0,
+            "min": 25.0,
+            "max": 100.0,
+            "per_seed": [
+              25.0,
+              25.0,
+              100.0,
+              50.0,
+              100.0
+            ]
+          },
+          "libero_plus_shift_sr_pct": {
+            "mean": 15.0,
+            "std": 20.0,
+            "median": 0.0,
+            "min": 0.0,
+            "max": 50.0,
+            "per_seed": [
+              25.0,
+              0.0,
+              50.0,
+              0.0,
+              0.0
+            ]
+          },
+          "blackout_40pct_sr_pct": {
+            "mean": 55.0,
+            "std": 29.15,
+            "median": 50.0,
+            "min": 25.0,
+            "max": 100.0,
+            "per_seed": [
+              25.0,
+              50.0,
+              75.0,
+              25.0,
+              100.0
+            ]
+          },
+          "step_latency_ms": {
+            "mean": 3.72,
+            "std": 0.23,
+            "median": 3.59,
+            "min": 3.48,
+            "max": 4.04,
+            "per_seed": [
+              3.59,
+              4.04,
+              3.95,
+              3.48,
+              3.52
+            ]
+          },
+          "episodes_evaluated": 60,
+          "error_count": 0
+        }
+      }
+    },
+    "libero_2stage_stack": {
+      "robosuite_env": "Stack",
+      "elapsed_sec": 907.0,
+      "dataset_transitions": 1800,
+      "methods": {
+        "sphere_jepa_sadl": {
+          "clean_sr_pct": {
+            "mean": 15.0,
+            "std": 20.0,
+            "median": 0.0,
+            "min": 0.0,
+            "max": 50.0,
+            "per_seed": [
+              0.0,
+              25.0,
+              50.0,
+              0.0,
+              0.0
+            ]
+          },
+          "libero_plus_shift_sr_pct": {
+            "mean": 5.0,
+            "std": 10.0,
+            "median": 0.0,
+            "min": 0.0,
+            "max": 25.0,
+            "per_seed": [
+              0.0,
+              0.0,
+              25.0,
+              0.0,
+              0.0
+            ]
+          },
+          "blackout_40pct_sr_pct": {
+            "mean": 0.0,
+            "std": 0.0,
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "per_seed": [
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0
+            ]
+          },
+          "step_latency_ms": {
+            "mean": 2.02,
+            "std": 0.31,
+            "median": 1.95,
+            "min": 1.68,
+            "max": 2.49,
+            "per_seed": [
+              1.68,
+              1.72,
+              2.24,
+              1.95,
+              2.49
+            ]
+          },
+          "episodes_evaluated": 60,
+          "error_count": 0
+        },
+        "dino_wm_dualcam": {
+          "clean_sr_pct": {
+            "mean": 40.0,
+            "std": 25.5,
+            "median": 50.0,
+            "min": 0.0,
+            "max": 75.0,
+            "per_seed": [
+              50.0,
+              50.0,
+              25.0,
+              75.0,
+              0.0
+            ]
+          },
+          "libero_plus_shift_sr_pct": {
+            "mean": 5.0,
+            "std": 10.0,
+            "median": 0.0,
+            "min": 0.0,
+            "max": 25.0,
+            "per_seed": [
+              0.0,
+              0.0,
+              0.0,
+              25.0,
+              0.0
+            ]
+          },
+          "blackout_40pct_sr_pct": {
+            "mean": 0.0,
+            "std": 0.0,
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "per_seed": [
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0
+            ]
+          },
+          "step_latency_ms": {
+            "mean": 9.89,
+            "std": 0.5,
+            "median": 9.93,
+            "min": 9.06,
+            "max": 10.58,
+            "per_seed": [
+              10.58,
+              9.06,
+              9.77,
+              9.93,
+              10.13
+            ]
+          },
+          "episodes_evaluated": 60,
+          "error_count": 0
+        },
+        "sigreg_flow_8step": {
+          "clean_sr_pct": {
+            "mean": 10.0,
+            "std": 20.0,
+            "median": 0.0,
+            "min": 0.0,
+            "max": 50.0,
+            "per_seed": [
+              0.0,
+              0.0,
+              0.0,
+              50.0,
+              0.0
+            ]
+          },
+          "libero_plus_shift_sr_pct": {
+            "mean": 5.0,
+            "std": 10.0,
+            "median": 0.0,
+            "min": 0.0,
+            "max": 25.0,
+            "per_seed": [
+              0.0,
+              0.0,
+              0.0,
+              25.0,
+              0.0
+            ]
+          },
+          "blackout_40pct_sr_pct": {
+            "mean": 0.0,
+            "std": 0.0,
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "per_seed": [
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0
+            ]
+          },
+          "step_latency_ms": {
+            "mean": 5.52,
+            "std": 0.42,
+            "median": 5.75,
+            "min": 4.84,
+            "max": 6.0,
+            "per_seed": [
+              6.0,
+              5.25,
+              4.84,
+              5.75,
+              5.75
+            ]
+          },
+          "episodes_evaluated": 60,
+          "error_count": 0
+        },
+        "gramreg_v17_lerobot_v07": {
+          "clean_sr_pct": {
+            "mean": 55.0,
+            "std": 18.71,
+            "median": 50.0,
+            "min": 25.0,
+            "max": 75.0,
+            "per_seed": [
+              50.0,
+              75.0,
+              25.0,
+              75.0,
+              50.0
+            ]
+          },
+          "libero_plus_shift_sr_pct": {
+            "mean": 0.0,
+            "std": 0.0,
+            "median": 0.0,
+            "min": 0.0,
+            "max": 0.0,
+            "per_seed": [
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0
+            ]
+          },
+          "blackout_40pct_sr_pct": {
+            "mean": 50.0,
+            "std": 15.81,
+            "median": 50.0,
+            "min": 25.0,
+            "max": 75.0,
+            "per_seed": [
+              25.0,
+              50.0,
+              50.0,
+              75.0,
+              50.0
+            ]
+          },
+          "step_latency_ms": {
+            "mean": 4.16,
+            "std": 0.51,
+            "median": 4.42,
+            "min": 3.53,
+            "max": 4.67,
+            "per_seed": [
+              3.57,
+              3.53,
+              4.63,
+              4.67,
+              4.42
+            ]
+          },
+          "episodes_evaluated": 60,
+          "error_count": 0
+        }
+      }
+    }
+  }
+}
