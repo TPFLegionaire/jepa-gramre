@@ -328,7 +328,7 @@ ORCID: \href{{https://orcid.org/0009-0002-8942-9091}}{{0009-0002-8942-9091}}\\
 \small Visual Colab: \url{{https://colab.research.google.com/github/TPFLegionaire/jepa-gramre/blob/main/notebooks/jepa_gramreg_quickstart.ipynb}}
 }}
 
-\date{{December 25, 2026 (\texttt{{jepa-gramreg v1.7.0}} / \texttt{{lerobot\_policy\_jepa\_gramreg v0.7.0}}, Zenodo \texttt{{10.5281/zenodo.25627149}})}}
+\date{{December 25, 2026 (\texttt{{jepa-gramreg v1.7.0}} / \texttt{{lerobot\_policy\_jepa\_gramreg v0.7.0}}, Zenodo \texttt{{10.5281/zenodo.25640811}})}}
 
 \begin{{document}}
 \maketitle
