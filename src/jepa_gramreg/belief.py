@@ -151,6 +151,12 @@ class LocalRetinaContrastNorm(nn.Module):
     specular desk glare domes without ANY global `GroupNorm`/`BatchNorm` spatial cross-talk across distant
     regions of the frame. Uses `replicate` border padding so constant blacked-out frames yield exact `0.0`
     high-pass channels with zero artificial border rings.
+
+    When `affine_invariant=True` (`v1.8.0`, Theorem 20 Part 3), replaces raw RGB channel passthrough with
+    multi-scale (`kernel_size` fine + `macro_kernel_size` object-scale) per-channel Weber center-surround
+    Z-scores and macro-contrast opponent chromaticity, achieving algebraic invariance to channel-wise
+    affine photometric shifts `x'_c = a_c * x_c + b_c` (simultaneous tint + additive dark-pixel glare)
+    while keeping constant dead/blackout frames at exact `0.0`.
     """
 
     def __init__(
@@ -159,12 +165,16 @@ class LocalRetinaContrastNorm(nn.Module):
         *,
         kernel_size: int = 7,
         contrast_floor: float = 0.04,
+        affine_invariant: bool = False,
+        macro_kernel_size: int = 15,
     ) -> None:
         super().__init__()
         if in_channels < 1:
             raise ValueError(f"in_channels must be >= 1, got {in_channels}.")
         if kernel_size < 3 or (kernel_size % 2) == 0:
             raise ValueError(f"kernel_size must be an odd integer >= 3, got {kernel_size}.")
+        if macro_kernel_size < 3 or (macro_kernel_size % 2) == 0:
+            raise ValueError(f"macro_kernel_size must be an odd integer >= 3, got {macro_kernel_size}.")
         if not (math.isfinite(contrast_floor) and contrast_floor > 0.0):
             raise ValueError(f"contrast_floor must be finite and > 0, got {contrast_floor!r}.")
         self.in_channels = int(in_channels)
@@ -172,37 +182,68 @@ class LocalRetinaContrastNorm(nn.Module):
         self.kernel_size = int(kernel_size)
         self.pad = int(kernel_size) // 2
         self.contrast_floor = float(contrast_floor)
+        self.affine_invariant = bool(affine_invariant)
+        self.macro_kernel_size = int(macro_kernel_size)
+        self.macro_pad = int(macro_kernel_size) // 2
+
+    def _per_channel_weber_z(self, x: Tensor, k: int, p: int) -> Tensor:
+        # Fused single-pad / single-pool local mean & variance: Var(X) = E[X^2] - E[X]^2
+        xx2 = torch.cat([x, x.square()], dim=1)
+        pooled = F.avg_pool2d(F.pad(xx2, (p, p, p, p), mode="replicate"), kernel_size=k, stride=1)
+        mu_loc, ex2_loc = pooled.chunk(2, dim=1)
+        hp_raw = x - mu_loc
+        hp = torch.where(hp_raw.abs() > 1.0e-6, hp_raw, torch.zeros_like(hp_raw))
+        hp_var = (ex2_loc - mu_loc.square()).clamp_min(0.0)
+        rms_loc = torch.sqrt(hp_var + (self.contrast_floor * self.contrast_floor))
+        return hp / rms_loc
 
     def forward(self, img: Tensor) -> Tensor:
         if img.ndim != 4 or img.shape[1] != self.in_channels:
             raise ValueError(
                 f"Expected [B, {self.in_channels}, H, W] image tensor, got {tuple(img.shape)}."
             )
-        x = torch.nan_to_num(img, nan=0.0, posinf=0.0, neginf=0.0)
-        p = self.pad
-        k = self.kernel_size
-        mu_loc = F.avg_pool2d(F.pad(x, (p, p, p, p), mode="replicate"), kernel_size=k, stride=1)
-        hp_raw = x - mu_loc
-        hp = torch.where(hp_raw.abs() > 1.0e-6, hp_raw, torch.zeros_like(hp_raw))
-        hp_var = F.avg_pool2d(
-            F.pad(hp.square(), (p, p, p, p), mode="replicate"),
-            kernel_size=k,
-            stride=1,
-        ).mean(dim=1, keepdim=True)
-        rms_loc = torch.sqrt(hp_var + (self.contrast_floor * self.contrast_floor))
-        hp_norm = hp / rms_loc
+        orig_dt = img.dtype if img.dtype.is_floating_point else torch.float32
+        work_dt = torch.float64 if img.dtype == torch.float64 else torch.float32
+        with torch.amp.autocast(device_type=img.device.type, enabled=False):
+            x = torch.nan_to_num(img.to(dtype=work_dt), nan=0.0, posinf=0.0, neginf=0.0)
+            p = self.pad
+            k = self.kernel_size
 
-        if self.in_channels >= 3:
-            pix_mu = x.mean(dim=1, keepdim=True)
-            cdiff = x - pix_mu
-            cdiff = torch.where(cdiff.abs() > 1.0e-6, cdiff, torch.zeros_like(cdiff))
-            pix_rms = torch.sqrt(
-                cdiff.square().mean(dim=1, keepdim=True) + (self.contrast_floor * self.contrast_floor)
-            )
-            chrom = cdiff / pix_rms
-        else:
-            chrom = hp
-        return torch.cat([x, chrom, hp_norm], dim=1)
+            if self.affine_invariant:
+                z_fine = self._per_channel_weber_z(x, k, p)
+                z_macro = self._per_channel_weber_z(x, self.macro_kernel_size, self.macro_pad)
+                if self.in_channels >= 3:
+                    z_mu = z_macro.mean(dim=1, keepdim=True)
+                    cdiff = z_macro - z_mu
+                    cdiff = torch.where(cdiff.abs() > 1.0e-6, cdiff, torch.zeros_like(cdiff))
+                    c_rms = torch.sqrt(cdiff.square().mean(dim=1, keepdim=True) + 0.25)
+                    chrom_aff = cdiff / c_rms
+                else:
+                    chrom_aff = z_fine
+                return torch.cat([z_fine, z_macro, chrom_aff], dim=1).to(dtype=orig_dt)
+
+            mu_loc = F.avg_pool2d(F.pad(x, (p, p, p, p), mode="replicate"), kernel_size=k, stride=1)
+            hp_raw = x - mu_loc
+            hp = torch.where(hp_raw.abs() > 1.0e-6, hp_raw, torch.zeros_like(hp_raw))
+            hp_var = F.avg_pool2d(
+                F.pad(hp.square(), (p, p, p, p), mode="replicate"),
+                kernel_size=k,
+                stride=1,
+            ).mean(dim=1, keepdim=True)
+            rms_loc = torch.sqrt(hp_var + (self.contrast_floor * self.contrast_floor))
+            hp_norm = hp / rms_loc
+
+            if self.in_channels >= 3:
+                pix_mu = x.mean(dim=1, keepdim=True)
+                cdiff = x - pix_mu
+                cdiff = torch.where(cdiff.abs() > 1.0e-6, cdiff, torch.zeros_like(cdiff))
+                pix_rms = torch.sqrt(
+                    cdiff.square().mean(dim=1, keepdim=True) + (self.contrast_floor * self.contrast_floor)
+                )
+                chrom = cdiff / pix_rms
+            else:
+                chrom = hp
+            return torch.cat([x, chrom, hp_norm], dim=1).to(dtype=orig_dt)
 
 
 @torch.no_grad()

@@ -39,8 +39,12 @@ from jepa_gramreg.gramreg import (
 from jepa_gramreg.hierarchical import (
     EdgeSurgeryDiagnostics,
     HierarchicalGramianPlanner,
+    HierarchicalPRAGReflowPlanner,
     HierarchicalSubgoalDiagnostics,
     filter_macro_slow_modes_in_world,
+    infer_active_macro_mechanism_subspace,
+    infer_proprio_orthogonal_world_subspace,
+    sample_hindsight_waypoint_indices,
 )
 from jepa_gramreg.integrations import (
     DINOv2ControlAdapter,
@@ -113,7 +117,7 @@ from jepa_gramreg.subspace_flow import (
     selective_contact_nullspace_mask,
 )
 
-__version__ = "1.7.0"
+__version__ = "1.8.0"
 
 __all__ = [
     "__version__",
@@ -145,6 +149,7 @@ __all__ = [
     "GramianMahalanobisMetric",
     "GramianSubspaceFlowPredictor",
     "HierarchicalGramianPlanner",
+    "HierarchicalPRAGReflowPlanner",
     "HierarchicalSubgoalDiagnostics",
     "KalmanGramRegDiagnostics",
     "KalmanMinimalGramReg",
@@ -191,11 +196,13 @@ __all__ = [
     "filter_macro_slow_modes_in_world",
     "fit_affine_dynamics_ridge",
     "gramian_curiosity_reward",
+    "infer_active_macro_mechanism_subspace",
     "infer_complementary_stereo_subspace",
     "infer_contact_transitive_subspace",
     "infer_controllable_subspace",
     "infer_kalman_task_subspace",
     "infer_multitask_world_subspace",
+    "infer_proprio_orthogonal_world_subspace",
     "kalman_minimal_gramreg_loss",
     "ledoit_wolf_covariance",
     "multitask_sim2wild_gramreg_loss",
@@ -203,6 +210,7 @@ __all__ = [
     "require_upstream_license_opt_in",
     "resolve_lerobot_image_key",
     "safe_symmetric_eigh",
+    "sample_hindsight_waypoint_indices",
     "selective_contact_nullspace_mask",
     "solve_discrete_lqr_guarded",
     "temporal_variance_fraction",

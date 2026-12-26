@@ -2108,6 +2108,7 @@ class PRAGReflowActionDistiller(nn.Module):
         cond_world: Tensor,
         *,
         anchor_index: int = 0,
+        anchor_override: Tensor | None = None,
         clamp_range: tuple[float, float] | None = None,
     ) -> Tensor:
         """Single-pass (`O(1)`) action-chunk prediction `[B, chunk_size, action_dim]`."""
@@ -2116,13 +2117,24 @@ class PRAGReflowActionDistiller(nn.Module):
                 f"cond_world must have shape [B, {self.cond_dim}], got {tuple(cond_world.shape)}."
             )
         bsz = int(cond_world.shape[0])
+        if anchor_override is not None:
+            if not bool(torch.isfinite(anchor_override).all().item()):
+                raise ValueError("anchor_override contains NaN or Inf values.")
+            if int(anchor_override.numel()) % self.flat_dim != 0 or (bsz > 0 and int(anchor_override.numel()) == 0):
+                raise ValueError(
+                    f"anchor_override must broadcast to [{bsz}, {self.flat_dim}], got {tuple(anchor_override.shape)}."
+                )
         if bsz == 0:
             out_dt = cond_world.dtype if cond_world.dtype.is_floating_point else torch.float32
+            if anchor_override is not None and int(anchor_override.numel()) not in (0, self.flat_dim):
+                raise ValueError(
+                    f"anchor_override must broadcast to [0, {self.flat_dim}] for B=0, got {tuple(anchor_override.shape)}."
+                )
             return torch.zeros((0, self.chunk_size, self.action_dim), device=cond_world.device, dtype=out_dt)
         if not bool(torch.isfinite(cond_world).all().item()):
             raise ValueError("cond_world contains NaN or Inf values.")
         idx = int(anchor_index)
-        if idx < 0 or idx >= int(self.antipodal_anchors.shape[0]):
+        if anchor_override is None and (idx < 0 or idx >= int(self.antipodal_anchors.shape[0])):
             raise ValueError(f"anchor_index={idx} out of range [0, {self.antipodal_anchors.shape[0] - 1}].")
 
         net_dt = self.student_net[0].weight.dtype
@@ -2133,7 +2145,13 @@ class PRAGReflowActionDistiller(nn.Module):
         )
         with torch.amp.autocast(device_type=cond_world.device.type, enabled=False):
             c_in = cond_world.to(dtype=net_dt)
-            e_in = self.antipodal_anchors[idx : idx + 1].to(device=cond_world.device, dtype=net_dt).expand(bsz, -1)
+            if anchor_override is not None:
+                e_raw = anchor_override.reshape(-1, self.flat_dim).to(device=cond_world.device, dtype=net_dt)
+                e_in = e_raw.expand(bsz, -1) if (e_raw.shape[0] == 1 and bsz != 1) else e_raw
+                if e_in.shape != (bsz, self.flat_dim):
+                    raise ValueError(f"anchor_override must broadcast to [{bsz}, {self.flat_dim}], got {tuple(anchor_override.shape)}.")
+            else:
+                e_in = self.antipodal_anchors[idx : idx + 1].to(device=cond_world.device, dtype=net_dt).expand(bsz, -1)
             out = self.student_net(torch.cat([c_in, e_in], dim=-1)).to(dtype=work_dt)
             if clamp_range is not None:
                 out = out.clamp(float(clamp_range[0]), float(clamp_range[1]))
@@ -2146,9 +2164,15 @@ class PRAGReflowActionDistiller(nn.Module):
         cond_world: Tensor,
         *,
         anchor_index: int = 0,
+        anchor_override: Tensor | None = None,
         clamp_range: tuple[float, float] | None = None,
     ) -> Tensor:
-        return self.predict_one_step(cond_world, anchor_index=anchor_index, clamp_range=clamp_range)
+        return self.predict_one_step(
+            cond_world,
+            anchor_index=anchor_index,
+            anchor_override=anchor_override,
+            clamp_range=clamp_range,
+        )
 
     @staticmethod
     def _resolve_callable_dtype(fn: Callable[..., Tensor], fallback_dt: torch.dtype) -> torch.dtype:

@@ -93,3 +93,9 @@ lean_lib «ReflowCausalQuenchStatement» where
 
 @[default_target]
 lean_lib «ReflowCausalQuenchProof» where
+
+@[default_target]
+lean_lib «HierarchicalReflowDinoBeliefStatement» where
+
+@[default_target]
+lean_lib «HierarchicalReflowDinoBeliefProof» where

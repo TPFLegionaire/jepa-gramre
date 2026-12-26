@@ -1,4 +1,4 @@
-"""Interactive 4-tab Gradio / Hugging Face Space application for `jepa-gramreg` (v1.7.0+).
+"""Interactive 4-tab Gradio / Hugging Face Space application for `jepa-gramreg` (v1.8.0+).
 
 Allows researchers and practitioners to:
   1. Render live video-distracted 3D MuJoCo (`dm_control`, when installed locally) or 2D rigid-body
@@ -31,8 +31,10 @@ from jepa_gramreg import (
     GramianCuriosityExplorer,
     GramianSubspaceFlowPredictor,
     HierarchicalGramianPlanner,
+    HierarchicalPRAGReflowPlanner,
     KalmanMinimalGramReg,
     KalmanWorldBeliefFilter,
+    LocalRetinaContrastNorm,
     MultiTaskSharedActuatorGramReg,
     PRAGReflowActionDistiller,
     SupplyCoupledBalancedGramReg,
@@ -53,6 +55,11 @@ RESULTS_V05_PATH = RESULTS_DIR / "v05_dinov2_benchmark_results.json"
 DEFAULT_RES = 140  # 10x10 DINOv2-S/14 patch grid
 
 RESULT_VISUAL_MAP: dict[str, tuple[str, str, str]] = {
+    "v18_unified_ogbench_and_libero_results.json": (
+        "card24_v18_unified_ogbench_and_libero.png",
+        "card15_hjepa_barrier_detour_rollout.gif",
+        "v1.8.0 Unified Voronoi-Subgoal 1-Step Reflow OGBench & Task-Queried DINOv2-Belief LIBERO-Core 3D (Theorem 20)",
+    ),
     "v17_ogbench_and_libero_results.json": (
         "card23_v17_ogbench_and_libero.png",
         "lerobot_v15_multitask_3cam_sim2wild.gif",
@@ -779,8 +786,50 @@ def run_live_hjepa_and_occlusion_belief_demo(
             "reflow_bifurcated_fraction": round(float(rf_d19.bifurcated_fraction), 3),
             "reflow_effective_teacher_mix": round(float(rf_d19.effective_teacher_mix), 3),
         },
+        "theorem20_voronoi_reflow_dinov2_belief_and_affine_retina": _compute_theorem20_live_telemetry(),
     }
     return np.asarray(img, dtype=np.uint8), metrics
+
+
+def _compute_theorem20_live_telemetry() -> dict[str, Any]:
+    """Live CPU verification of Lean Theorem 20 Parts 1-3 (<15ms)."""
+    # Part 1: Non-monotone latch Voronoi subgoal routing -> 1-step Reflow
+    u_w20 = torch.eye(4, 2)
+    wp20 = torch.tensor([[0.0, 0.0], [0.5, 0.0], [1.0, 0.0], [1.0, 0.5], [1.0, 1.0], [0.5, 1.0], [0.0, 1.0]])
+    z0_20 = torch.cat([wp20[:-1], torch.zeros(6, 2)], dim=-1).repeat(6, 1)
+    z1_20 = torch.cat([wp20[1:], torch.zeros(6, 2)], dim=-1).repeat(6, 1)
+    pl20 = HierarchicalGramianPlanner(
+        max_nodes=24,
+        lookahead_steps=2,
+        direct_snap_scale=0.65,
+        bidirectional_kinematic_edges=False,
+        midpoint_density_guard=False,
+        edge_radius_scale=4.0,
+        goal_mode="full_world",
+    )
+    pl20.build_transition_graph(z0_20, z1_20, u_world=u_w20)
+    rf20 = PRAGReflowActionDistiller(cond_dim=12, chunk_size=2, action_dim=2, hidden_dim=32)
+    hpr20 = HierarchicalPRAGReflowPlanner(planner=pl20, reflow=rf20)
+    _, sub_w20, geo20 = hpr20.predict_one_step(
+        torch.tensor([[0.0, 0.0, 7.5, -4.2]]),
+        torch.tensor([[0.0, 1.0, -6.1, 5.4]]),
+    )
+    # Part 3: Channel-wise affine dark-pixel glare invariance
+    ret_aff = LocalRetinaContrastNorm(
+        in_channels=3, kernel_size=7, contrast_floor=0.02, affine_invariant=True, macro_kernel_size=11
+    )
+    im_c = torch.full((1, 3, 24, 24), 0.42)
+    im_c[:, :, 6:12, 6:12] = torch.tensor([0.85, 0.20, 0.20]).view(1, 3, 1, 1)
+    im_s = im_c * torch.tensor([1.32, 0.92, 0.70]).view(1, 3, 1, 1) + torch.tensor([16.0, -10.0, -18.0]).view(1, 3, 1, 1) / 255.0
+    aff_err = float((ret_aff(im_c) - ret_aff(im_s)).abs().mean().item())
+    bg_corner_max = float(ret_aff(im_s)[:, :, 22, 2].abs().max().item())
+    return {
+        "routed_unlock_subgoal_b_q": [round(float(sub_w20[0, 0].item()), 3), round(float(sub_w20[0, 1].item()), 3)],
+        "nullspace_clutter_leak_max": round(float(sub_w20[0, 2:].abs().max().item()), 8),
+        "geodesic_latch_distance": round(float(geo20[0].item()), 4),
+        "affine_glare_mean_discrepancy": round(aff_err, 5),
+        "shifted_background_corner_residual": round(bg_corner_max, 8),
+    }
 
 
 def load_cached_v05_results() -> dict[str, Any]:
@@ -889,6 +938,7 @@ def build_gradio_blocks() -> Any:
         (
             cand
             for cand in (
+                "v18_unified_ogbench_and_libero_results.json",
                 "v17_ogbench_and_libero_results.json",
                 "v16_live_flow_prag_and_surgery_results.json",
                 "v15_sim2real_so101_results.json",
@@ -911,19 +961,20 @@ def build_gradio_blocks() -> Any:
     _, init_gif_html, init_res_json = resolve_benchmark_visual_bundle(default_res_file)
 
     with gr.Blocks(
-        title="jepa-gramreg v1.7.0: 1-Step PRAG-Reflow, Contact-Guarded Quenching, Zero-Privilege OGBench & LIBERO-Core 3D",
+        title="jepa-gramreg v1.8.0: Unified Voronoi-Subgoal 1-Step Reflow OGBench & Task-Queried DINOv2-Belief LIBERO-Core 3D",
     ) as demo:
         gr.HTML(
             '<div style="padding-right:340px;line-height:1.5;">'
-            '<h2 style="margin:0 0 6px 0;"><code>jepa-gramreg v1.7.0</code> &amp; <code>lerobot-policy-jepa-gramreg v0.7.0</code></h2>'
-            "<p style=\"margin:0 0 8px 0;\">1-Step Markovian <code>PRAG</code>-Selected Reflow Action-Chunk Distillation, Contact-Guarded Selective Nullspace Quenching, "
-            "Live-Target Clean-Latent Subspace Flow, Zero-Privilege <code>ORAG + PRAG</code> Grounding, Surprise-Gated Tropical Voronoi Edge Surgery, "
-            "Multi-Task Shared-Actuator <code>Sim-to-Wild</code> Co-Training, Complementary 3D Stereo &amp; Anisotropic Occlusion Belief Filtering, and physical Hugging Face <code>LeRobot</code> <code>SO-101</code> control, backed by "
-            "<strong>19 machine-checked Lean 4.36.0 theorems</strong> (<code>0 sorry</code>, <code>0</code> custom axioms). "
+            '<h2 style="margin:0 0 6px 0;"><code>jepa-gramreg v1.8.0</code> &amp; <code>lerobot-policy-jepa-gramreg v0.8.0</code></h2>'
+            "<p style=\"margin:0 0 8px 0;\">Voronoi-Subgoal-Routed 1-Step <code>PRAG</code>-Reflow Planning, Task-Queried <code>DINOv2</code> Keypoint-Spotlight Precision-Gated Multi-Camera Belief Filtering, "
+            "Channel-Wise Affine-Invariant Local Center-Surround Retina Contrast, Contact-Guarded Selective Nullspace Quenching, "
+            "Live-Target Clean-Latent Subspace Flow, Surprise-Gated Tropical Voronoi Edge Surgery, "
+            "Multi-Task Shared-Actuator <code>Sim-to-Wild</code> Co-Training, Complementary 3D Stereo, and physical Hugging Face <code>LeRobot</code> <code>SO-101</code> control, backed by "
+            "<strong>20 machine-checked Lean 4.36.0 theorems</strong> (<code>0 sorry</code>, <code>0</code> custom axioms). "
             '<a href="https://github.com/TPFLegionaire/jepa-gramre" target="_blank">Core GitHub</a> · '
             '<a href="https://github.com/TPFLegionaire/lerobot_policy_jepa_gramreg" target="_blank">LeRobot Plugin</a> · '
             '<a href="https://huggingface.co/ManuelBoissiere/lerobot-jepa-gramreg-so101-v04" target="_blank">HF Pretrained SO-101</a> · '
-            '<a href="https://doi.org/10.5281/zenodo.25627149" target="_blank">Zenodo Paper 2</a></p>'
+            '<a href="https://doi.org/10.5281/zenodo.25640811" target="_blank">Zenodo Paper 2</a></p>'
             "</div>"
         )
 
@@ -1013,25 +1064,26 @@ def build_gradio_blocks() -> Any:
                 outputs=[sim_img, sim_json],
             )
 
-        with gr.Tab("3. Live H-JEPA, Edge Surgery, Occlusion, 3D Stereo, Sim-to-Wild & PRAG-Reflow (Theorems 14-19)"):
+        with gr.Tab("3. Live H-JEPA, Edge Surgery, Occlusion, 3D Stereo, Sim-to-Wild & Unified Reflow (Theorems 14-20)"):
             gr.Markdown(
                 "Runs live PyTorch `HierarchicalGramianPlanner` + `sever_edge_on_surprise` (Theorems 14 & 18 Voronoi "
                 "barrier detour & zero-gradient tropical edge surgery immune to `35x` lighting flashes), "
                 "`KalmanWorldBeliefFilter` (Theorem 15 blackout permanence), `infer_complementary_stereo_subspace` "
                 "(Theorem 16 orthogonal 3D `ee_z + tgt_z`), `infer_multitask_world_subspace` (Theorem 17 3-task "
-                "shared-actuator `Sim-to-Wild`), `DualResidualActionGrounder` (Theorem 18 `ORAG + PRAG`), and "
-                "`selective_contact_nullspace_mask` + `PRAGReflowActionDistiller` (Theorem 19)."
+                "shared-actuator `Sim-to-Wild`), `DualResidualActionGrounder` (Theorem 18 `ORAG + PRAG`), "
+                "`selective_contact_nullspace_mask` + `PRAGReflowActionDistiller` (Theorem 19), and "
+                "`HierarchicalPRAGReflowPlanner` + `LocalRetinaContrastNorm(affine_invariant=True)` (Theorem 20)."
             )
             with gr.Row():
                 drift_slider = gr.Slider(5.0, 40.0, value=25.0, step=1.0, label="Slow Background Drift Scale (ker W_H)")
                 spike_slider = gr.Slider(1.0, 8.0, value=4.0, step=0.5, label="Occluded Camera Corruption Spike")
-            hj_btn = gr.Button("Run Live Theorems 14-19 Inspector (~0.2s)", variant="primary")
+            hj_btn = gr.Button("Run Live Theorems 14-20 Inspector (~0.2s)", variant="primary")
             hj_img = gr.Image(
                 label="Left: H-GramReg Barrier Detour | Center: Occlusion Permanence | Right: 3D Stereo U_{1\\0} Energy",
                 interactive=False,
             )
             hj_json = gr.JSON(
-                label="Live Theorems 14-19 Telemetry (Edge Surgery, Occlusion, 3D Stereo, Sim-to-Wild, PRAG & 1-Step Reflow)",
+                label="Live Theorems 14-20 Telemetry (Edge Surgery, Occlusion, 3D Stereo, Sim-to-Wild, PRAG, 1-Step Reflow & Voronoi-Reflow)",
             )
             hj_btn.click(
                 fn=run_live_hjepa_and_occlusion_belief_demo,

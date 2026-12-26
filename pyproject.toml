@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "jepa-gramreg"
-version = "1.7.0"
-description = "1-step Markovian PRAG-Reflow action-chunk distillation, contact-guarded selective nullspace quenching, live-target subspace flow, zero-privilege ORAG+PRAG grounding, and LeRobot world models."
+version = "1.8.0"
+description = "Unified v1.8.0 JEPA world-model control: Voronoi-subgoal-routed 1-step PRAG-Reflow, DINOv2 spatial-spotlight multi-camera belief permanence, affine-invariant local contrast, and 20 Lean 4 theorems."
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.10"

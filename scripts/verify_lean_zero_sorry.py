@@ -37,6 +37,7 @@ AUDITED_DECLARATIONS: list[tuple[str, str, str]] = [
     ("Theorem 17 (Multi-Task Shared-Actuator Gramian Co-Training & Zero-Shot Sim-to-Wild Invariance)", "MultiTaskSim2WildProof.lean", "theorem17_multitask_cotraining_and_sim2wild_proof"),
     ("Theorem 18 (Live-Target Clean-Latent Subspace Flow, ORAG+PRAG Grounding & Surprise-Gated Edge Surgery)", "LiveFlowPragSurgeryProof.lean", "theorem18_live_flow_prag_and_edge_surgery_proof"),
     ("Theorem 19 (Markov Causal-Confusion Elimination, Contact-Guarded Selective Quenching & 1-Step PRAG-Reflow)", "ReflowCausalQuenchProof.lean", "theorem19_causal_markov_contact_quench_and_prag_reflow_proof"),
+    ("Theorem 20 (Voronoi-Subgoal-Routed 1-Step PRAG-Reflow, DINOv2 Spotlight Belief Permanence & Affine Local Contrast Invariance)", "HierarchicalReflowDinoBeliefProof.lean", "theorem20_subgoal_reflow_dino_belief_proof"),
 ]
 
 
@@ -120,18 +121,13 @@ def audit_torch_load_safety(repo_root: Path) -> list[str]:
 
 
 def parse_per_decl_axioms(output: str) -> dict[str, list[str]]:
-    """Parse `#print axioms <decl>` lines from Lean compiler output."""
+    """Parse `#print axioms <decl>` blocks (including 100-col wrapped brackets) from Lean output."""
     per_decl: dict[str, list[str]] = {}
-    for line in output.splitlines():
-        line = line.strip()
-        m_none = re.match(r"^'([^']+)' does not depend on any axioms$", line)
-        if m_none:
-            per_decl[m_none.group(1)] = []
-            continue
-        m_dep = re.match(r"^'([^']+)' depends on axioms:\s*\[([^\]]*)\]$", line)
-        if m_dep:
-            axs = [a.strip() for a in m_dep.group(2).split(",") if a.strip()]
-            per_decl[m_dep.group(1)] = axs
+    for m_none in re.finditer(r"'([^'\r\n]+)'\s+does not depend on any axioms", output):
+        per_decl[m_none.group(1)] = []
+    for m_dep in re.finditer(r"'([^'\r\n]+)'\s+depends on axioms:\s*\[([^\]]*)\]", output, flags=re.DOTALL):
+        axs = [a.strip() for a in m_dep.group(2).split(",") if a.strip()]
+        per_decl[m_dep.group(1)] = axs
     return per_decl
 
 

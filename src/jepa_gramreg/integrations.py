@@ -15,6 +15,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 from torch import Tensor
 
+from jepa_gramreg.belief import compute_spatial_softmax_precision
 from jepa_gramreg.gramreg import BalancedGramReg, GramRegDiagnostics
 from jepa_gramreg.numerics import (
     compute_gramian_spectrum_fast,
@@ -318,6 +319,12 @@ class SpatialSoftmaxPool2d(nn.Module):
             raise ValueError(f"Expected 3D [B, N, C] or 4D [B, C, H, W], got {tuple(feat_map.shape)}.")
 
         orig_dtype = fmap.dtype
+        out_dt = orig_dtype if orig_dtype.is_floating_point else torch.float32
+        if int(bsz) == 0:
+            return (
+                torch.zeros((0, 3 * channels), device=fmap.device, dtype=out_dt),
+                torch.zeros((0, channels, h_sz * w_sz), device=fmap.device, dtype=torch.float32),
+            )
         f32 = fmap.to(dtype=torch.float32)
         flat = f32.reshape(bsz, channels, h_sz * w_sz)
         # Per-channel spatial standardization across (H * W) makes keypoint attention invariant to
@@ -337,7 +344,6 @@ class SpatialSoftmaxPool2d(nn.Module):
         exp_y = torch.sum(attn * coords_y, dim=-1)
         peak_salience = flat_norm.amax(dim=-1) * 0.25
         pooled = torch.cat([exp_x, exp_y, peak_salience], dim=-1)
-        out_dt = orig_dtype if orig_dtype.is_floating_point else torch.float32
         return pooled.to(dtype=out_dt), attn
 
     def forward(self, feat_map: Tensor, *, grid_hw: tuple[int, int] | None = None) -> Tensor:
@@ -454,10 +460,16 @@ class PretrainedViTGramRegAdapter(nn.Module):
         grid_hw: tuple[int, int] | None = None,
         softmax_temp: float = 0.15,
         context_weight: float = 0.50,
+        task_cond_dim: int = 0,
+        task_query_heads: int = 2,
     ) -> None:
         super().__init__()
         if attended_value_dim < 0:
             raise ValueError("attended_value_dim must be >= 0.")
+        if task_cond_dim < 0:
+            raise ValueError("task_cond_dim must be >= 0.")
+        if task_cond_dim > 0 and task_query_heads <= 0:
+            raise ValueError("task_query_heads must be >= 1 when task_cond_dim > 0.")
         self.token_dim = token_dim
         self.latent_dim = latent_dim
         sp_ch = spatial_channels if spatial_channels is not None else max(16, min(token_dim, 4 * latent_dim))
@@ -466,6 +478,8 @@ class PretrainedViTGramRegAdapter(nn.Module):
         self.num_prefix_tokens = int(num_prefix_tokens)
         self.grid_hw = grid_hw
         self.context_weight = float(context_weight)
+        self.task_cond_dim = int(task_cond_dim)
+        self.task_query_heads = int(task_query_heads) if self.task_cond_dim > 0 else 0
         # Trainable 1x1 token-space keypoint filter BEFORE SpatialSoftmax rotates pretrained ViT
         # patch embeddings toward controllable objects/keypoints prior to spatial argmax pooling.
         self.token_filter = nn.Sequential(
@@ -480,8 +494,21 @@ class PretrainedViTGramRegAdapter(nn.Module):
             if self.attended_value_dim > 0
             else None
         )
+        self.task_query_net: nn.Module | None = (
+            nn.Sequential(
+                nn.Linear(self.task_cond_dim, max(64, 4 * self.task_cond_dim)),
+                nn.SiLU(),
+                nn.Linear(max(64, 4 * self.task_cond_dim), token_dim * self.task_query_heads),
+            )
+            if self.task_cond_dim > 0
+            else None
+        )
+        self.task_spatial_pool: SpatialSoftmaxPool2d | None = (
+            SpatialSoftmaxPool2d(temperature=softmax_temp) if self.task_cond_dim > 0 else None
+        )
         self.spatial_pool = SpatialSoftmaxPool2d(temperature=softmax_temp)
-        pre_dim = sp_ch * (3 + self.attended_value_dim)
+        pre_dim = sp_ch * (3 + self.attended_value_dim) + 3 * self.task_query_heads
+        self.pre_projector_dim = int(pre_dim)
         self.projector = nn.Sequential(
             nn.LayerNorm(pre_dim),
             nn.Linear(pre_dim, max(2 * latent_dim, 16)),
@@ -503,29 +530,65 @@ class PretrainedViTGramRegAdapter(nn.Module):
         )
 
     def encode_pre_projector_with_attention(
-        self, patch_tokens: Tensor
+        self,
+        patch_tokens: Tensor,
+        *,
+        task_cond: Tensor | None = None,
     ) -> tuple[Tensor, Tensor, tuple[int, int]]:
         """Return `(H_t, spatial_attn [B, K, H*W], grid_hw)` for sub-patch readout and heatmaps."""
-        spatial_tok, hw = self._strip_prefix(patch_tokens)
+        orig_dt = patch_tokens.dtype if patch_tokens.dtype.is_floating_point else torch.float32
+        ad_dt = next(self.token_filter.parameters()).dtype
+        spatial_tok_raw, hw = self._strip_prefix(patch_tokens)
+        bsz_sp = int(spatial_tok_raw.shape[0])
+        spatial_tok = spatial_tok_raw.to(dtype=ad_dt)
         keypoint_maps = self.token_filter(spatial_tok)
         pooled, attn = self.spatial_pool.forward_with_attention(keypoint_maps, grid_hw=hw)
         if self.value_filter is not None:
             vals = self.value_filter(spatial_tok).to(dtype=torch.float32)  # [B, N, V]
             att_vals = torch.einsum("bkn,bnv->bkv", attn, vals).reshape(
-                spatial_tok.shape[0], self.spatial_channels * self.attended_value_dim
+                bsz_sp, self.spatial_channels * self.attended_value_dim
             )
-            pooled = torch.cat([pooled.to(dtype=torch.float32), att_vals], dim=-1).to(dtype=pooled.dtype)
-        return pooled, attn, hw
+            pooled = torch.cat([pooled.to(dtype=torch.float32), att_vals], dim=-1).to(dtype=ad_dt)
+        if self.task_query_net is not None and self.task_spatial_pool is not None:
+            if task_cond is None:
+                raise ValueError("task_cond must be provided when PretrainedViTGramRegAdapter has task_cond_dim > 0.")
+            if task_cond.ndim != 2 or int(task_cond.shape[1]) != self.task_cond_dim:
+                raise ValueError(
+                    f"task_cond must have shape [B_or_1, {self.task_cond_dim}], got {tuple(task_cond.shape)}."
+                )
+            tc_in = task_cond.to(device=spatial_tok.device, dtype=ad_dt)
+            if int(tc_in.shape[0]) == 1 and bsz_sp != 1:
+                tc_in = tc_in.expand(bsz_sp, -1)
+            elif int(tc_in.shape[0]) != bsz_sp:
+                raise ValueError(
+                    f"Batch size mismatch between patch_tokens ({bsz_sp}) and task_cond ({tc_in.shape[0]})."
+                )
+            if bsz_sp == 0:
+                task_kp = torch.zeros((0, 3 * self.task_query_heads), device=spatial_tok.device, dtype=torch.float32)
+            else:
+                q_raw = self.task_query_net(tc_in).view(
+                    bsz_sp, self.task_query_heads, self.token_dim
+                )
+                q_tok = F.normalize(q_raw.to(dtype=torch.float32), dim=-1)
+                tok_norm = F.layer_norm(spatial_tok.to(dtype=torch.float32), (self.token_dim,))
+                sim_maps = torch.einsum("bkd,bnd->bnk", q_tok, tok_norm)
+                task_kp = self.task_spatial_pool(sim_maps, grid_hw=hw)
+            pooled = torch.cat([pooled.to(dtype=torch.float32), task_kp.to(dtype=torch.float32)], dim=-1).to(
+                dtype=ad_dt
+            )
+        return pooled.to(dtype=orig_dt), attn, hw
 
-    def encode_pre_projector(self, patch_tokens: Tensor) -> Tensor:
-        """Extract BN-free spatial-keypoint coordinates + optional attended values `H_t`."""
-        h_t, _, _ = self.encode_pre_projector_with_attention(patch_tokens)
+    def encode_pre_projector(self, patch_tokens: Tensor, *, task_cond: Tensor | None = None) -> Tensor:
+        """Extract BN-free spatial-keypoint coordinates + optional attended values and task spotlight `H_t`."""
+        h_t, _, _ = self.encode_pre_projector_with_attention(patch_tokens, task_cond=task_cond)
         return h_t
 
-    def forward(self, patch_tokens: Tensor) -> Tensor:
+    def forward(self, patch_tokens: Tensor, *, task_cond: Tensor | None = None) -> Tensor:
         """Zero-overhead inference path: maps ViT tokens `[B, P + N, D_tok]` -> control latent `Z_t`."""
-        h_t = self.encode_pre_projector(patch_tokens)
-        return self.projector(h_t)
+        orig_dt = patch_tokens.dtype if patch_tokens.dtype.is_floating_point else torch.float32
+        h_t = self.encode_pre_projector(patch_tokens, task_cond=task_cond)
+        proj_dt = next(self.projector.parameters()).dtype
+        return self.projector(h_t.to(dtype=proj_dt)).to(dtype=orig_dt)
 
     def compute_patch_anchor_loss(
         self,
@@ -667,17 +730,140 @@ class DINOv2ControlAdapter(nn.Module):
         return (img_01 - mu) / sd
 
     def extract_tokens(self, img_01: Tensor) -> Tensor:
-        x = self.normalize_rgb(img_01)
-        if hasattr(self.backbone, "forward_features"):
-            return self.backbone.forward_features(x)
-        return self.backbone(x)
+        bb_param = next(self.backbone.parameters(), None)
+        bb_dt = bb_param.dtype if (bb_param is not None and bb_param.dtype.is_floating_point) else img_01.dtype
+        x = self.normalize_rgb(img_01.to(dtype=bb_dt))
+        raw = self.backbone.forward_features(x) if hasattr(self.backbone, "forward_features") else self.backbone(x)
+        if isinstance(raw, dict):
+            if "x_norm_patchtokens" in raw:
+                patch_t = raw["x_norm_patchtokens"]
+                cls_t = raw.get("x_norm_clstoken")
+                if cls_t is not None and self.adapter.num_prefix_tokens == 1:
+                    if cls_t.ndim == 2:
+                        cls_t = cls_t.unsqueeze(1)
+                    return torch.cat([cls_t, patch_t], dim=1)
+                if self.adapter.num_prefix_tokens > 0:
+                    pad_p = torch.zeros(
+                        (patch_t.shape[0], self.adapter.num_prefix_tokens, patch_t.shape[2]),
+                        device=patch_t.device,
+                        dtype=patch_t.dtype,
+                    )
+                    return torch.cat([pad_p, patch_t], dim=1)
+                return patch_t
+        return raw
 
     def encode_single(self, img_01: Tensor) -> tuple[Tensor, Tensor, Tensor]:
-        """Return `(z_pos [B, latent_dim], h_pre [B, 3*sp_ch], raw_tokens [B, P+N, D_tok])`."""
+        """Return `(z_pos [B, latent_dim], h_pre [B, sp_ch*(3+V)], raw_tokens [B, P+N, D_tok])`."""
+        orig_dt = img_01.dtype if img_01.dtype.is_floating_point else torch.float32
         toks = self.extract_tokens(img_01)
-        h_pre = self.adapter.encode_pre_projector(toks)
+        ad_dt = next(self.adapter.parameters()).dtype
+        h_pre = self.adapter.encode_pre_projector(toks.to(dtype=ad_dt))
         z_pos = self.adapter.projector(h_pre)
-        return z_pos, h_pre, toks
+        return z_pos.to(dtype=orig_dt), h_pre.to(dtype=orig_dt), toks.to(dtype=orig_dt)
+
+    def encode_multicam_with_gates(
+        self,
+        cam_imgs_01: Tensor | list[Tensor],
+        *,
+        cam_adapters: nn.ModuleList | list[PretrainedViTGramRegAdapter] | tuple[PretrainedViTGramRegAdapter, ...] | None = None,
+        task_cond: Tensor | None = None,
+        dead_pixel_std: float = 2.5e-3,
+    ) -> tuple[Tensor, Tensor, Tensor]:
+        """Batched multi-camera `DINOv2` keypoint-spotlight readout + blackout precision gates (`Theorem 20.2`).
+
+        Runs all `C` camera views (`[B, C, 3, H, W]` or `list` of `C` `[B, 3, H, W]` tensors in `[0, 1]`)
+        through a single shared `DINOv2` ViT batch pass when spatial resolutions match, extracts
+        per-camera `SpatialSoftmaxPool2d` keypoints + spotlight-attended patch values, and returns
+        `(h_cams [B, C, F_pre], z_cams [B, C, D_lat], cam_gates [B, C])` with exact `0.0` gate and
+        zeroed features on blacked-out, NaN, or uniform-glare camera frames.
+        """
+        if isinstance(cam_imgs_01, Tensor):
+            if cam_imgs_01.ndim != 5 or int(cam_imgs_01.shape[2]) != 3:
+                raise ValueError(
+                    f"Expected 5D [B, C, 3, H, W] cam_imgs_01 tensor, got {tuple(cam_imgs_01.shape)}."
+                )
+            cams = [cam_imgs_01[:, c_i] for c_i in range(int(cam_imgs_01.shape[1]))]
+        else:
+            cams = list(cam_imgs_01)
+            if not cams:
+                raise ValueError("cam_imgs_01 list must contain at least 1 camera tensor.")
+            for c_t in cams:
+                if c_t.ndim != 4 or int(c_t.shape[1]) != 3:
+                    raise ValueError(f"Each camera tensor must have shape [B, 3, H, W], got {tuple(c_t.shape)}.")
+
+        n_cams = len(cams)
+        if cam_adapters is not None and len(cam_adapters) != n_cams:
+            raise ValueError(f"cam_adapters length {len(cam_adapters)} must match camera count {n_cams}.")
+        bsz = int(cams[0].shape[0])
+        orig_dt = cams[0].dtype if cams[0].dtype.is_floating_point else torch.float32
+
+        finite_masks: list[Tensor] = []
+        clean_cams_f32: list[Tensor] = []
+        for c_t in cams:
+            if int(c_t.shape[0]) != bsz:
+                raise ValueError("All camera tensors must share the same batch size B.")
+            cf = c_t.to(dtype=torch.float32)
+            fin = torch.isfinite(cf).flatten(1).all(dim=-1)
+            finite_masks.append(fin)
+            clean_cams_f32.append(torch.clamp(torch.nan_to_num(cf, nan=0.0, posinf=0.0, neginf=0.0), 0.0, 1.0))
+
+        if bsz == 0:
+            ad0 = cam_adapters[0] if cam_adapters is not None else self.adapter
+            for c_i in range(n_cams):
+                ad_c = cam_adapters[c_i] if cam_adapters is not None else self.adapter
+                req_tc = int(getattr(ad_c, "task_cond_dim", 0))
+                if req_tc > 0:
+                    if task_cond is None:
+                        raise ValueError("task_cond must be provided when PretrainedViTGramRegAdapter has task_cond_dim > 0.")
+                    if task_cond.ndim != 2 or int(task_cond.shape[1]) != req_tc or int(task_cond.shape[0]) not in (0, 1):
+                        raise ValueError(
+                            f"task_cond must have shape [0_or_1, {req_tc}] for B=0, got {tuple(task_cond.shape)}."
+                        )
+            out_dev = cams[0].device
+            return (
+                torch.zeros((0, n_cams, int(ad0.pre_projector_dim)), device=out_dev, dtype=orig_dt),
+                torch.zeros((0, n_cams, int(ad0.latent_dim)), device=out_dev, dtype=orig_dt),
+                torch.zeros((0, n_cams), device=out_dev, dtype=orig_dt),
+            )
+
+        same_hw = all(c_t.shape[-2:] == clean_cams_f32[0].shape[-2:] for c_t in clean_cams_f32)
+        if same_hw and n_cams > 1:
+            stacked = torch.cat(clean_cams_f32, dim=0)  # [C * B, 3, H, W]
+            toks_all = self.extract_tokens(stacked)
+            toks_per_cam = list(toks_all.split([bsz] * n_cams, dim=0))
+        else:
+            toks_per_cam = [self.extract_tokens(c_t) for c_t in clean_cams_f32]
+
+        h_list: list[Tensor] = []
+        z_list: list[Tensor] = []
+        g_list: list[Tensor] = []
+        for c_i in range(n_cams):
+            ad_mod = cam_adapters[c_i] if cam_adapters is not None else self.adapter
+            ad_dt = next(ad_mod.parameters()).dtype
+            tc_arg = task_cond if getattr(ad_mod, "task_cond_dim", 0) > 0 else None
+            h_c, attn_c, _ = ad_mod.encode_pre_projector_with_attention(
+                toks_per_cam[c_i].to(dtype=ad_dt),
+                task_cond=tc_arg,
+            )
+            z_c = ad_mod.projector(h_c)
+            gate_c = compute_spatial_softmax_precision(
+                attn_c,
+                raw_image=clean_cams_f32[c_i],
+                dead_pixel_std=dead_pixel_std,
+            )
+            gate_c = torch.where(finite_masks[c_i], gate_c, torch.zeros_like(gate_c))
+            alive = (gate_c > 0.0).unsqueeze(-1)
+            h_c = torch.where(alive, h_c.to(dtype=orig_dt), torch.zeros_like(h_c, dtype=orig_dt))
+            z_c = torch.where(alive, z_c.to(dtype=orig_dt), torch.zeros_like(z_c, dtype=orig_dt))
+            h_list.append(h_c)
+            z_list.append(z_c)
+            g_list.append(gate_c.to(dtype=orig_dt))
+
+        return (
+            torch.stack(h_list, dim=1),
+            torch.stack(z_list, dim=1),
+            torch.stack(g_list, dim=1),
+        )
 
     def encode_pair(self, img_prev_01: Tensor, img_curr_01: Tensor) -> tuple[Tensor, Tensor, Tensor]:
         """Return kinematic pair latent `([z_curr, vel_scale*(z_curr - z_prev)], h_curr, curr_tokens)`."""
