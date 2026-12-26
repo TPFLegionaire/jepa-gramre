@@ -246,6 +246,179 @@ class LocalRetinaContrastNorm(nn.Module):
             return torch.cat([x, chrom, hp_norm], dim=1).to(dtype=orig_dt)
 
 
+class TrimmedIQRChannelNorm(nn.Module):
+    """Per-channel interquartile (`[Q25, Q75]`) white-balance and solid-interior normalization (`v1.9.0`, Theorem 21).
+
+    Complements `LocalRetinaContrastNorm(affine_invariant=True)` by preserving solid colored object, cube, and
+    safety-LED interiors (which `7x7` center-surround high-pass filters hollow out to zero) while maintaining:
+      1. Exact algebraic invariance to channel-wise positive affine illumination & dark-pixel glare shifts
+         `x'_c = a_c * x_c + b_c` (`a_c > 0`, whenever `a_c * (Q75_c - Q25_c) >= iqr_floor`),
+      2. Breakdown-point immunity to localized Noisy-TV / Picture-in-Picture distractors occupying `< 25%` of pixels,
+      3. Exact `0.0` output on constant blacked-out, whiteout, or dead camera frames.
+    """
+
+    def __init__(
+        self,
+        in_channels: int = 3,
+        *,
+        low_q: float = 0.25,
+        high_q: float = 0.75,
+        iqr_floor: float = 0.04,
+        clamp_val: float = 3.5,
+        subsample_stride: int = 1,
+        center: str = "q25",
+    ) -> None:
+        super().__init__()
+        if in_channels < 1:
+            raise ValueError(f"in_channels must be >= 1, got {in_channels}.")
+        if not (0.0 < low_q < high_q < 1.0):
+            raise ValueError(f"Expected 0 < low_q < high_q < 1, got low_q={low_q!r}, high_q={high_q!r}.")
+        if not (math.isfinite(iqr_floor) and iqr_floor > 0.0):
+            raise ValueError(f"iqr_floor must be finite and > 0, got {iqr_floor!r}.")
+        if not (math.isfinite(clamp_val) and clamp_val > 0.0):
+            raise ValueError(f"clamp_val must be finite and > 0, got {clamp_val!r}.")
+        if subsample_stride < 1:
+            raise ValueError(f"subsample_stride must be >= 1, got {subsample_stride}.")
+        if center not in ("q25", "midpoint"):
+            raise ValueError(f"center must be 'q25' or 'midpoint', got {center!r}.")
+        self.in_channels = int(in_channels)
+        self.out_channels = int(in_channels)
+        self.low_q = float(low_q)
+        self.high_q = float(high_q)
+        self.iqr_floor = float(iqr_floor)
+        self.clamp_val = float(clamp_val)
+        self.subsample_stride = int(subsample_stride)
+        self.center = center
+
+    def forward(self, img: Tensor) -> Tensor:
+        if img.ndim != 4 or img.shape[1] != self.in_channels or img.shape[2] < 1 or img.shape[3] < 1:
+            raise ValueError(
+                f"Expected [B, {self.in_channels}, H>=1, W>=1] image tensor, got {tuple(img.shape)}."
+            )
+        orig_dt = img.dtype if img.dtype.is_floating_point else torch.float32
+        if img.shape[0] == 0:
+            return torch.empty(
+                (0, self.in_channels, img.shape[2], img.shape[3]),
+                device=img.device,
+                dtype=orig_dt,
+            )
+        work_dt = torch.float64 if img.dtype == torch.float64 else torch.float32
+        with torch.amp.autocast(device_type=img.device.type, enabled=False):
+            if img.dtype == torch.uint8:
+                x = img.to(dtype=work_dt).div(255.0)
+            else:
+                x = torch.nan_to_num(img.to(dtype=work_dt), nan=0.0, posinf=0.0, neginf=0.0)
+            x_sub = (
+                x[:, :, :: self.subsample_stride, :: self.subsample_stride]
+                if self.subsample_stride > 1
+                else x
+            )
+            flat = x_sub.reshape(x.shape[0], self.in_channels, -1)
+            q_levels = torch.tensor([self.low_q, self.high_q], device=x.device, dtype=work_dt)
+            qs = torch.quantile(flat, q_levels, dim=-1)
+            q_lo = qs[0].unsqueeze(-1).unsqueeze(-1)
+            q_hi = qs[1].unsqueeze(-1).unsqueeze(-1)
+            loc = q_lo if self.center == "q25" else 0.5 * (q_lo + q_hi)
+            diff_raw = x - loc
+            diff = torch.where(diff_raw.abs() > 1.0e-6, diff_raw, torch.zeros_like(diff_raw))
+            iqr = (q_hi - q_lo).clamp_min(self.iqr_floor)
+            out = (diff / iqr).clamp(-self.clamp_val, self.clamp_val)
+            return out.to(dtype=orig_dt)
+
+
+@torch.no_grad()
+def fit_unsupervised_causal_spatial_mask(
+    r0_stream: Tensor,
+    r1_stream: Tensor,
+    prop0: Tensor,
+    actions: Tensor,
+    *,
+    ridge: float = 1.0e-2,
+    baseline_quantile: float = 0.70,
+    flicker_scale_mult: float = 6.0,
+    abs_flicker_floor: float = 0.018,
+    max_tv_kinematic_r2: float = 0.10,
+    erode_radius: int = 2,
+    min_keep_fraction: float = 0.25,
+) -> Tensor:
+    """Estimate a zero-privilege pixel-level causal action-predictability mask `M in {0, 1}^{1, 1, H, W}`.
+
+    Given ONLY an observed (potentially Noisy-TV-corrupted) transition stream `(r0_stream, prop0, actions, r1_stream)`
+    with ZERO paired clean reference frames, ZERO privileged 3D state, and ZERO spatial coordinate priors:
+      1. Computes per-pixel temporal change magnitude `d_t(y, x) = ||I_{t+k}(y, x) - I_t(y, x)||_2`.
+      2. Regresses `d_t(y, x)` onto causal robot kinematics `X = [1, prop_norm, prop_norm^2, actions_flat]`.
+      3. Flags exogenous unactuated high-flicker distractor pixels (e.g. random-static banners or periodic
+         flashing corner displays) whose unexplained temporal flicker exceeds `max(abs_flicker_floor,
+         flicker_scale_mult * Quantile(resid_ms, baseline_quantile))` AND whose kinematic `R^2 < max_tv_kinematic_r2`,
+         preventing Winner-Take-All `SpatialSoftmax` argmax hijacking before linear `U_world` projection.
+    """
+    if r0_stream.ndim != 4 or r1_stream.ndim != 4 or r0_stream.shape != r1_stream.shape:
+        raise ValueError(
+            f"Expected matching 4D [N, C, H, W] r0_stream and r1_stream, got {tuple(r0_stream.shape)} vs {tuple(r1_stream.shape)}."
+        )
+    n, c, h, w = r0_stream.shape
+    if c < 1 or h < 1 or w < 1:
+        raise ValueError(f"Expected C>=1, H>=1, W>=1, got {tuple(r0_stream.shape)}.")
+    if prop0.ndim < 2 or prop0.shape[0] != n:
+        raise ValueError(f"Expected prop0 shape [N={n}, ...], got {tuple(prop0.shape)}.")
+    if actions.ndim < 2 or actions.shape[0] != n:
+        raise ValueError(f"Expected actions shape [N={n}, ...], got {tuple(actions.shape)}.")
+    if not (math.isfinite(ridge) and ridge > 0.0):
+        raise ValueError(f"ridge must be finite and > 0, got {ridge!r}.")
+    if not (0.0 < baseline_quantile < 1.0):
+        raise ValueError(f"baseline_quantile must lie in (0, 1), got {baseline_quantile!r}.")
+    if erode_radius < 0:
+        raise ValueError(f"erode_radius must be >= 0, got {erode_radius}.")
+    if not (0.0 < min_keep_fraction <= 1.0):
+        raise ValueError(f"min_keep_fraction must lie in (0, 1], got {min_keep_fraction!r}.")
+
+    dev = r0_stream.device
+    out_dt = r0_stream.dtype if r0_stream.dtype.is_floating_point else torch.float32
+    if n < 16:
+        return torch.ones((1, 1, h, w), device=dev, dtype=out_dt)
+
+    work_dt = torch.float64 if r0_stream.dtype == torch.float64 else torch.float32
+    with torch.amp.autocast(device_type=dev.type, enabled=False):
+        if r0_stream.dtype == torch.uint8:
+            x0 = r0_stream.to(device=dev, dtype=work_dt).div(255.0)
+            x1 = r1_stream.to(device=dev, dtype=work_dt).div(255.0)
+        else:
+            x0 = torch.nan_to_num(r0_stream.to(device=dev, dtype=work_dt), nan=0.0, posinf=0.0, neginf=0.0)
+            x1 = torch.nan_to_num(r1_stream.to(device=dev, dtype=work_dt), nan=0.0, posinf=0.0, neginf=0.0)
+
+        d_pix = (x1 - x0).norm(dim=1)  # [N, H, W]
+        y_mat = d_pix.reshape(n, h * w)
+
+        pf = torch.nan_to_num(prop0.reshape(n, -1).to(device=dev, dtype=work_dt), nan=0.0, posinf=0.0, neginf=0.0)
+        af = torch.nan_to_num(actions.reshape(n, -1).to(device=dev, dtype=work_dt), nan=0.0, posinf=0.0, neginf=0.0)
+        pf_n = (pf - pf.mean(dim=0, keepdim=True)) / pf.std(dim=0, keepdim=True, unbiased=False).clamp_min(1.0e-3)
+        x_reg = torch.cat(
+            [torch.ones((n, 1), device=dev, dtype=work_dt), pf_n, pf_n.square(), af],
+            dim=1,
+        )
+        k_dim = x_reg.shape[1]
+        gram = (x_reg.T @ x_reg) / float(n) + float(ridge) * torch.eye(k_dim, device=dev, dtype=work_dt)
+        w_ls = torch.linalg.solve(gram, (x_reg.T @ y_mat) / float(n))
+        y_hat = x_reg @ w_ls
+        resid_ms = (y_mat - y_hat).square().mean(dim=0)
+        tot_var = (y_mat - y_mat.mean(dim=0, keepdim=True)).square().mean(dim=0).clamp_min(1.0e-8)
+        dof_scale = float(max(n - 1, 1)) / float(max(n - k_dim, 1))
+        r2_raw = 1.0 - resid_ms / tot_var
+        r2_kin = (1.0 - (1.0 - r2_raw) * dof_scale).clamp(0.0, 1.0)
+
+        q_base = float(torch.quantile(resid_ms, float(baseline_quantile)).item())
+        thresh = max(float(abs_flicker_floor), float(flicker_scale_mult) * q_base)
+        is_tv = (resid_ms > thresh) & (r2_kin < float(max_tv_kinematic_r2))
+        keep = (~is_tv).to(dtype=work_dt).view(1, 1, h, w)
+        if erode_radius > 0 and min(h, w) > 2 * erode_radius:
+            r_e = int(erode_radius)
+            k_e = 2 * r_e + 1
+            keep = -F.max_pool2d(-F.pad(keep, (r_e, r_e, r_e, r_e), mode="replicate"), kernel_size=k_e, stride=1)
+        if float(keep.mean().item()) < float(min_keep_fraction):
+            return torch.ones((1, 1, h, w), device=dev, dtype=out_dt)
+        return keep.to(dtype=out_dt)
+
+
 @torch.no_grad()
 def infer_complementary_stereo_subspace(
     h_primary_t: Tensor,

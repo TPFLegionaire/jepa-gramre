@@ -2174,6 +2174,145 @@ class PRAGReflowActionDistiller(nn.Module):
             clamp_range=clamp_range,
         )
 
+    @torch.no_grad()
+    def predict_bifurcation_gated(
+        self,
+        cond_world: Tensor,
+        *,
+        alt_anchor_index: int = 1,
+        cos_cutoff: float | None = None,
+        z_world: Tensor | None = None,
+        predictor_fn: Callable[[Tensor, Tensor], Tensor] | None = None,
+        idm_fn: Callable[[Tensor, Tensor], Tensor] | None = None,
+        u_world: Tensor | None = None,
+        clamp_range: tuple[float, float] | None = None,
+    ) -> tuple[Tensor, Tensor]:
+        """Bifurcation-gated consensus Reflow (`v1.9.0`, Theorem 21 Part 1b).
+
+        Evaluates primary consensus anchor `0` and antipodal anchor `alt_anchor_index` in one batched
+        forward pass. Whenever the two predictions agree unimodally (`cos_sim >= cutoff`), executes
+        `p0` identically (`0` odd-step alternation jitter). Only on genuine symmetric-obstacle
+        bifurcations (`cos_sim < cutoff`) does it commit to the `PRAG`-verified (or higher-energy)
+        antipodal branch, returning `(chosen_chunk [B, K, A], is_bifurcated [B])`.
+        """
+        if cond_world.ndim != 2 or int(cond_world.shape[1]) != self.cond_dim:
+            raise ValueError(
+                f"cond_world must have shape [B, {self.cond_dim}], got {tuple(cond_world.shape)}."
+            )
+        alt_ix = int(alt_anchor_index)
+        if alt_ix < 0 or alt_ix >= int(self.antipodal_anchors.shape[0]):
+            raise ValueError(
+                f"alt_anchor_index={alt_ix} out of range [0, {self.antipodal_anchors.shape[0] - 1}]."
+            )
+        cutoff = self.bifurcation_cos_cutoff if cos_cutoff is None else float(cos_cutoff)
+        if not (math.isfinite(cutoff) and -1.0 <= cutoff <= 1.0):
+            raise ValueError(f"cos_cutoff must lie in [-1.0, 1.0], got {cos_cutoff!r}.")
+
+        bsz = int(cond_world.shape[0])
+        out_dt = cond_world.dtype if cond_world.dtype.is_floating_point else torch.float32
+        if bsz == 0:
+            return (
+                torch.zeros((0, self.chunk_size, self.action_dim), device=cond_world.device, dtype=out_dt),
+                torch.zeros((0,), device=cond_world.device, dtype=torch.bool),
+            )
+        if alt_ix == 0:
+            p0 = self.predict_one_step(cond_world, anchor_index=0, clamp_range=clamp_range)
+            return p0, torch.zeros((bsz,), device=cond_world.device, dtype=torch.bool)
+
+        net_dt = self.student_net[0].weight.dtype
+        e0 = self.antipodal_anchors[0:1].to(device=cond_world.device, dtype=net_dt).expand(bsz, -1)
+        e1 = self.antipodal_anchors[alt_ix : alt_ix + 1].to(device=cond_world.device, dtype=net_dt).expand(bsz, -1)
+        both = self.predict_one_step(
+            torch.cat([cond_world, cond_world], dim=0),
+            anchor_override=torch.cat([e0, e1], dim=0),
+            clamp_range=clamp_range,
+        )
+        p0, p1 = both.chunk(2, dim=0)
+        p0_f = p0.to(dtype=torch.float32).reshape(bsz, -1)
+        p1_f = p1.to(dtype=torch.float32).reshape(bsz, -1)
+        n0 = p0_f.square().sum(dim=-1)
+        n1 = p1_f.square().sum(dim=-1)
+        f0 = F.normalize(p0_f, dim=-1)
+        f1 = F.normalize(p1_f, dim=-1)
+        has_nonzero_branch = (n0 > 1.0e-12) | (n1 > 1.0e-12)
+        is_bif = has_nonzero_branch & ((f0 * f1).sum(dim=-1) < cutoff)
+        if not bool(is_bif.any().item()):
+            return p0, is_bif
+
+        if z_world is not None and predictor_fn is not None and idm_fn is not None:
+            cands = torch.stack([p0, p1], dim=1)
+            sel_br, _, _ = self.select_prag_teacher_branch(
+                z_world,
+                cands,
+                predictor_fn,
+                idm_fn,
+                u_world=u_world,
+                horizon=1,
+            )
+            chosen = torch.where(is_bif.view(bsz, 1, 1), sel_br.to(dtype=p0.dtype), p0)
+            return chosen, is_bif
+
+        # Without world-model tie-breaker, pick higher-norm committed branch on bifurcations
+        use_p1 = is_bif & (n1 > n0)
+        chosen = torch.where(use_p1.view(bsz, 1, 1), p1, p0)
+        return chosen, is_bif
+
+    @torch.no_grad()
+    def predict_two_step_midpoint(
+        self,
+        z_world: Tensor,
+        compose_cond_fn: Callable[[Tensor], Tensor],
+        predictor_fn: Callable[[Tensor, Tensor], Tensor],
+        *,
+        anchor_index: int = 0,
+        split_step: int | None = None,
+        u_world: Tensor | None = None,
+        clamp_range: tuple[float, float] | None = None,
+    ) -> Tensor:
+        """2-step world-latent midpoint Reflow (`v1.9.0`, Theorem 21 Part 1c).
+
+        Eliminates 1-step linear-chord rounding on sharp two-phase mechanisms (e.g. twist rotary
+        door handle 90 degrees, THEN pull backward) at `O(2)` student cost (`<0.5 ms` extra):
+        predicts first-phase chunk `a^{(1)}` from `z_world`, rolls `z_world` forward through the
+        first `split_step` steps inside `U_world`, and re-evaluates `a^{(2)}` from the unlatched
+        midpoint latent `z_mid`, returning `[a^{(1)}_{:, :split}, a^{(2)}_{:, split:}]`.
+        """
+        if z_world.ndim != 2:
+            raise ValueError(f"z_world must be 2D [B, D], got {tuple(z_world.shape)}.")
+        bsz = int(z_world.shape[0])
+        out_dt = z_world.dtype if z_world.dtype.is_floating_point else torch.float32
+        if bsz == 0:
+            return torch.zeros((0, self.chunk_size, self.action_dim), device=z_world.device, dtype=out_dt)
+        if self.chunk_size <= 1:
+            return self.predict_one_step(
+                compose_cond_fn(z_world),
+                anchor_index=anchor_index,
+                clamp_range=clamp_range,
+            )
+        k_half = max(1, min(self.chunk_size - 1, (self.chunk_size // 2) if split_step is None else int(split_step)))
+        cond0 = compose_cond_fn(z_world)
+        chunk0 = self.predict_one_step(cond0, anchor_index=anchor_index, clamp_range=clamp_range)
+
+        pred_dt = self._resolve_callable_dtype(predictor_fn, z_world.dtype)
+        d_lat = int(z_world.shape[1])
+        uw_f: Tensor | None = None
+        if u_world is not None:
+            if u_world.ndim != 2 or int(u_world.shape[0]) != d_lat:
+                raise ValueError(f"u_world must have shape [{d_lat}, d_world], got {tuple(u_world.shape)}.")
+            if int(u_world.shape[1]) < 1:
+                raise ValueError("u_world must have >= 1 column when provided.")
+            uw_f = u_world.to(device=z_world.device, dtype=pred_dt)
+
+        z_mid = z_world.to(dtype=pred_dt)
+        for t_i in range(k_half):
+            z_mid = predictor_fn(z_mid, chunk0[:, t_i, :].to(dtype=pred_dt))
+            if uw_f is not None:
+                z_mid = (z_mid @ uw_f) @ uw_f.T
+
+        cond_mid = compose_cond_fn(z_mid.to(dtype=z_world.dtype))
+        chunk1 = self.predict_one_step(cond_mid, anchor_index=anchor_index, clamp_range=clamp_range)
+        return torch.cat([chunk0[:, :k_half, :], chunk1[:, k_half:, :]], dim=1)
+
     @staticmethod
     def _resolve_callable_dtype(fn: Callable[..., Tensor], fallback_dt: torch.dtype) -> torch.dtype:
         if isinstance(fn, nn.Module):

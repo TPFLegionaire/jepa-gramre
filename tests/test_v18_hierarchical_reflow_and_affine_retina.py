@@ -40,9 +40,8 @@ def test_v18_version_exports_and_lean_theorem20_declaration() -> None:
 
     decl_tsv = Path(__file__).resolve().parents[1] / "lean" / "declarations.tsv"
     lines = [ln.strip() for ln in decl_tsv.read_text(encoding="utf-8").splitlines() if ln.strip()]
-    assert len(lines) == 19  # header + 18 audited declarations (Theorems 1..20)
-    assert "theorem20_subgoal_reflow_dino_belief_proof" in lines[-1]
-    assert lines[-1].endswith("propext,Quot.sound")
+    assert len(lines) >= 19  # header + >=18 audited declarations (Theorems 1..20+)
+    assert any("theorem20_subgoal_reflow_dino_belief_proof\tpropext,Quot.sound" in ln for ln in lines)
 
 
 def test_affine_local_retina_contrast_norm_dark_pixel_offset_and_dead_frame_invariance() -> None:

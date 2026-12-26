@@ -289,11 +289,13 @@ class SpatialSoftmaxPool2d(nn.Module):
     continuous 2D spatial expectation coordinates in `[-1, 1]^2` alongside channel activations.
     """
 
-    def __init__(self, temperature: float = 0.15) -> None:
+    def __init__(self, temperature: float = 0.15, *, include_second_moments: bool = False) -> None:
         super().__init__()
         if temperature <= 0.0:
             raise ValueError("temperature must be > 0.")
         self.temperature = float(temperature)
+        self.include_second_moments = bool(include_second_moments)
+        self.out_multiplier = 6 if self.include_second_moments else 3
 
     def forward_with_attention(
         self,
@@ -301,7 +303,7 @@ class SpatialSoftmaxPool2d(nn.Module):
         *,
         grid_hw: tuple[int, int] | None = None,
     ) -> tuple[Tensor, Tensor]:
-        """Return `(pooled [B, 3*C], spatial_attn [B, C, H*W])` for attended value readout & heatmaps."""
+        """Return `(pooled [B, (3 or 6)*C], spatial_attn [B, C, H*W])` for keypoint/moment readout & heatmaps."""
         if feat_map.ndim == 3:
             bsz, n_tok, channels = feat_map.shape
             if grid_hw is None:
@@ -322,7 +324,7 @@ class SpatialSoftmaxPool2d(nn.Module):
         out_dt = orig_dtype if orig_dtype.is_floating_point else torch.float32
         if int(bsz) == 0:
             return (
-                torch.zeros((0, 3 * channels), device=fmap.device, dtype=out_dt),
+                torch.zeros((0, self.out_multiplier * channels), device=fmap.device, dtype=out_dt),
                 torch.zeros((0, channels, h_sz * w_sz), device=fmap.device, dtype=torch.float32),
             )
         f32 = fmap.to(dtype=torch.float32)
@@ -343,7 +345,15 @@ class SpatialSoftmaxPool2d(nn.Module):
         exp_x = torch.sum(attn * coords_x, dim=-1)
         exp_y = torch.sum(attn * coords_y, dim=-1)
         peak_salience = flat_norm.amax(dim=-1) * 0.25
-        pooled = torch.cat([exp_x, exp_y, peak_salience], dim=-1)
+        if self.include_second_moments:
+            dx = coords_x - exp_x.unsqueeze(-1)
+            dy = coords_y - exp_y.unsqueeze(-1)
+            var_x = torch.sum(attn * (dx * dx), dim=-1)
+            var_y = torch.sum(attn * (dy * dy), dim=-1)
+            cov_xy = torch.sum(attn * (dx * dy), dim=-1)
+            pooled = torch.cat([exp_x, exp_y, peak_salience, var_x, var_y, cov_xy], dim=-1)
+        else:
+            pooled = torch.cat([exp_x, exp_y, peak_salience], dim=-1)
         return pooled.to(dtype=out_dt), attn
 
     def forward(self, feat_map: Tensor, *, grid_hw: tuple[int, int] | None = None) -> Tensor:
@@ -462,6 +472,7 @@ class PretrainedViTGramRegAdapter(nn.Module):
         context_weight: float = 0.50,
         task_cond_dim: int = 0,
         task_query_heads: int = 2,
+        include_second_moments: bool = False,
     ) -> None:
         super().__init__()
         if attended_value_dim < 0:
@@ -480,6 +491,9 @@ class PretrainedViTGramRegAdapter(nn.Module):
         self.context_weight = float(context_weight)
         self.task_cond_dim = int(task_cond_dim)
         self.task_query_heads = int(task_query_heads) if self.task_cond_dim > 0 else 0
+        self.include_second_moments = bool(include_second_moments)
+        kp_mult = 6 if self.include_second_moments else 3
+        self.kp_out_multiplier = kp_mult
         # Trainable 1x1 token-space keypoint filter BEFORE SpatialSoftmax rotates pretrained ViT
         # patch embeddings toward controllable objects/keypoints prior to spatial argmax pooling.
         self.token_filter = nn.Sequential(
@@ -504,10 +518,19 @@ class PretrainedViTGramRegAdapter(nn.Module):
             else None
         )
         self.task_spatial_pool: SpatialSoftmaxPool2d | None = (
-            SpatialSoftmaxPool2d(temperature=softmax_temp) if self.task_cond_dim > 0 else None
+            SpatialSoftmaxPool2d(
+                temperature=softmax_temp,
+                include_second_moments=self.include_second_moments,
+            )
+            if self.task_cond_dim > 0
+            else None
         )
-        self.spatial_pool = SpatialSoftmaxPool2d(temperature=softmax_temp)
-        pre_dim = sp_ch * (3 + self.attended_value_dim) + 3 * self.task_query_heads
+        self.spatial_pool = SpatialSoftmaxPool2d(
+            temperature=softmax_temp,
+            include_second_moments=self.include_second_moments,
+        )
+        self.last_task_attn: Tensor | None = None
+        pre_dim = sp_ch * (kp_mult + self.attended_value_dim) + kp_mult * self.task_query_heads
         self.pre_projector_dim = int(pre_dim)
         self.projector = nn.Sequential(
             nn.LayerNorm(pre_dim),
@@ -564,7 +587,16 @@ class PretrainedViTGramRegAdapter(nn.Module):
                     f"Batch size mismatch between patch_tokens ({bsz_sp}) and task_cond ({tc_in.shape[0]})."
                 )
             if bsz_sp == 0:
-                task_kp = torch.zeros((0, 3 * self.task_query_heads), device=spatial_tok.device, dtype=torch.float32)
+                task_kp = torch.zeros(
+                    (0, self.kp_out_multiplier * self.task_query_heads),
+                    device=spatial_tok.device,
+                    dtype=torch.float32,
+                )
+                self.last_task_attn = torch.zeros(
+                    (0, self.task_query_heads, int(spatial_tok.shape[1])),
+                    device=spatial_tok.device,
+                    dtype=torch.float32,
+                )
             else:
                 q_raw = self.task_query_net(tc_in).view(
                     bsz_sp, self.task_query_heads, self.token_dim
@@ -572,10 +604,13 @@ class PretrainedViTGramRegAdapter(nn.Module):
                 q_tok = F.normalize(q_raw.to(dtype=torch.float32), dim=-1)
                 tok_norm = F.layer_norm(spatial_tok.to(dtype=torch.float32), (self.token_dim,))
                 sim_maps = torch.einsum("bkd,bnd->bnk", q_tok, tok_norm)
-                task_kp = self.task_spatial_pool(sim_maps, grid_hw=hw)
+                task_kp, task_attn = self.task_spatial_pool.forward_with_attention(sim_maps, grid_hw=hw)
+                self.last_task_attn = task_attn
             pooled = torch.cat([pooled.to(dtype=torch.float32), task_kp.to(dtype=torch.float32)], dim=-1).to(
                 dtype=ad_dt
             )
+        else:
+            self.last_task_attn = None
         return pooled.to(dtype=orig_dt), attn, hw
 
     def encode_pre_projector(self, patch_tokens: Tensor, *, task_cond: Tensor | None = None) -> Tensor:
@@ -649,6 +684,7 @@ class DINOv2ControlAdapter(nn.Module):
         softmax_temp: float = 0.15,
         context_weight: float = 0.50,
         velocity_scale: float = 4.0,
+        include_second_moments: bool = False,
     ) -> None:
         super().__init__()
         self.backbone = backbone
@@ -661,6 +697,7 @@ class DINOv2ControlAdapter(nn.Module):
             num_prefix_tokens=num_prefix_tokens,
             softmax_temp=softmax_temp,
             context_weight=context_weight,
+            include_second_moments=include_second_moments,
         )
         self.register_buffer(
             "img_mean",
@@ -688,6 +725,7 @@ class DINOv2ControlAdapter(nn.Module):
         softmax_temp: float = 0.15,
         context_weight: float = 0.50,
         velocity_scale: float = 4.0,
+        include_second_moments: bool = False,
     ) -> "DINOv2ControlAdapter":
         require_upstream_license_opt_in(
             model_name,
@@ -721,6 +759,7 @@ class DINOv2ControlAdapter(nn.Module):
             softmax_temp=softmax_temp,
             context_weight=context_weight,
             velocity_scale=velocity_scale,
+            include_second_moments=include_second_moments,
         )
 
     def normalize_rgb(self, img_01: Tensor) -> Tensor:
@@ -733,6 +772,19 @@ class DINOv2ControlAdapter(nn.Module):
         bb_param = next(self.backbone.parameters(), None)
         bb_dt = bb_param.dtype if (bb_param is not None and bb_param.dtype.is_floating_point) else img_01.dtype
         x = self.normalize_rgb(img_01.to(dtype=bb_dt))
+        if x.ndim == 4:
+            h_in, w_in = int(x.shape[-2]), int(x.shape[-1])
+            pe_mod = getattr(self.backbone, "patch_embed", None)
+            p_raw = getattr(pe_mod, "patch_size", getattr(self.backbone, "patch_size", (14, 14)))
+            ph = int(p_raw[0]) if isinstance(p_raw, (tuple, list)) else int(p_raw)
+            pw = int(p_raw[1]) if isinstance(p_raw, (tuple, list)) else int(p_raw)
+            if ph > 1 and pw > 1 and ((h_in % ph) != 0 or (w_in % pw) != 0):
+                h_tgt = max(ph, ((h_in + ph - 1) // ph) * ph)
+                w_tgt = max(pw, ((w_in + pw - 1) // pw) * pw)
+                if int(x.shape[0]) > 0:
+                    x = F.interpolate(x, size=(h_tgt, w_tgt), mode="bilinear", align_corners=False)
+                else:
+                    x = torch.zeros((0, int(x.shape[1]), h_tgt, w_tgt), device=x.device, dtype=x.dtype)
         raw = self.backbone.forward_features(x) if hasattr(self.backbone, "forward_features") else self.backbone(x)
         if isinstance(raw, dict):
             if "x_norm_patchtokens" in raw:

@@ -1236,3 +1236,114 @@ class HierarchicalPRAGReflowPlanner(nn.Module):
             clamp_range=clamp_range,
         )
         return act_chunk, z_sub_w, geo_cost
+
+
+@torch.no_grad()
+def compute_mechanism_guided_subgoal(
+    planner: HierarchicalGramianPlanner,
+    z_curr: Tensor,
+    z_goal: Tensor,
+    *,
+    u_mech: Tensor | None = None,
+    max_blend: float = 0.55,
+    min_blend: float = 0.0,
+    snap_radius_scale: float = 0.75,
+    full_blend_radius_scale: float = 1.85,
+    orth_gate_scale: float = 1.15,
+    check_finite: bool = True,
+) -> tuple[Tensor, Tensor]:
+    """Closed-loop mechanism-progress Voronoi subgoal router (`v1.9.0`, Theorem 21 Part 1a).
+
+    Eliminates open-loop wall-clock step timers (`call_idx < T_cut`) that fail whenever visual
+    distractors delay an intermediate stage: computes active-mechanism residual distance
+    `d_mech = ||(z_goal - z_curr) @ U_mech||` strictly inside `U_mech` (where animated Corner-TV
+    flicker in `ker(U_mech^T)` cancels identically), modulates Voronoi subgoal blend `beta(d_mech)`
+    smoothly from `max_blend` (far from terminal mechanism configuration) down to `min_blend`
+    (once `d_mech <= snap_radius_scale * cell_radius`), and gates orthogonal non-mechanism delta by
+    `gamma_orth = 1 / (1 + (d_mech / (orth_gate_scale * cell_radius))^2)`.
+
+    Returns `(z_subgoal [B, D], d_mech [B])`.
+    """
+    if z_curr.ndim != 2 or z_goal.ndim != 2 or int(z_curr.shape[1]) != int(z_goal.shape[1]):
+        raise ValueError(
+            f"z_curr and z_goal must have matching 2D shapes, got {tuple(z_curr.shape)} vs {tuple(z_goal.shape)}."
+        )
+    if not (math.isfinite(max_blend) and math.isfinite(min_blend) and 0.0 <= min_blend <= max_blend <= 1.0):
+        raise ValueError(
+            f"Require 0.0 <= min_blend ({min_blend}) <= max_blend ({max_blend}) <= 1.0."
+        )
+    if not (
+        math.isfinite(snap_radius_scale)
+        and math.isfinite(full_blend_radius_scale)
+        and 0.0 <= snap_radius_scale < full_blend_radius_scale
+    ):
+        raise ValueError("Require 0.0 <= snap_radius_scale < full_blend_radius_scale.")
+    if not (math.isfinite(orth_gate_scale) and orth_gate_scale > 0.0):
+        raise ValueError(f"orth_gate_scale must be > 0, got {orth_gate_scale!r}.")
+
+    bsz = int(z_curr.shape[0])
+    orig_dt = z_curr.dtype if z_curr.dtype.is_floating_point else torch.float32
+    zg_exp = z_goal.expand(bsz, -1) if (z_goal.shape[0] == 1 and bsz != 1) else z_goal
+    if int(zg_exp.shape[0]) != bsz:
+        raise ValueError(f"Batch size mismatch between z_curr ({bsz}) and z_goal ({z_goal.shape[0]}).")
+    if bsz == 0:
+        return (
+            torch.zeros_like(z_curr, dtype=orig_dt),
+            torch.zeros((0,), device=z_curr.device, dtype=orig_dt),
+        )
+    if not planner.is_built:
+        d_raw = (zg_exp.to(dtype=torch.float32) - z_curr.to(dtype=torch.float32)).norm(dim=-1)
+        return zg_exp.to(dtype=orig_dt), d_raw.to(dtype=orig_dt)
+
+    work_dt = torch.float64 if orig_dt == torch.float64 else torch.float32
+    d_lat = int(z_curr.shape[1])
+    z0_raw = z_curr.to(dtype=work_dt)
+    zg_raw = zg_exp.to(device=z_curr.device, dtype=work_dt)
+
+    if planner._u_world is not None:
+        uw_pl = planner._u_world.to(device=z_curr.device, dtype=work_dt)
+        z0_w = (z0_raw @ uw_pl) @ uw_pl.T
+        zg_w = (zg_raw @ uw_pl) @ uw_pl.T
+    else:
+        z0_w = z0_raw
+        zg_w = zg_raw
+
+    if u_mech is not None:
+        if u_mech.ndim != 2 or int(u_mech.shape[0]) != d_lat or int(u_mech.shape[1]) < 1:
+            raise ValueError(f"u_mech must have shape [{d_lat}, d_mech >= 1], got {tuple(u_mech.shape)}.")
+        u_m_in = u_mech.to(device=z_curr.device, dtype=work_dt)
+        if planner._u_world is not None:
+            uw_pl = planner._u_world.to(device=z_curr.device, dtype=work_dt)
+            u_m_in = (uw_pl @ (uw_pl.T @ u_m_in))
+        q_m, r_m = torch.linalg.qr(u_m_in, mode="reduced")
+        keep_cols = torch.diagonal(r_m).abs() > 1.0e-7
+        u_m = q_m[:, keep_cols] if bool(keep_cols.any().item()) else q_m[:, :1]
+    else:
+        assert planner._u_plan is not None
+        u_m = planner._u_plan.to(device=z_curr.device, dtype=work_dt)
+
+    cell_r = max(1.0e-4, float(planner._cell_radius))
+
+    sub_full, geo_cost = planner.route_subgoal_latent(z0_w, zg_w, check_finite=check_finite, subgoal_blend=1.0)
+    mech_diff = (zg_w - z0_w) @ u_m
+    d_mech = mech_diff.norm(dim=-1, keepdim=True)
+    geo_c = geo_cost.to(device=z_curr.device, dtype=work_dt).unsqueeze(-1)
+    unreach = ~torch.isfinite(geo_c)
+    geo_c_safe = torch.where(unreach, d_mech, geo_c)
+    # Include geodesic stretch so relocked-button detours (d_mech_button == 0, geo_cost > d_mech) keep guiding!
+    d_eff = torch.maximum(d_mech, geo_c_safe)
+
+    r_lo = float(snap_radius_scale) * cell_r
+    r_hi = float(full_blend_radius_scale) * cell_r
+    prog = ((d_eff - r_lo) / max(1.0e-6, r_hi - r_lo)).clamp(0.0, 1.0)
+    beta_vec = float(min_blend) + (float(max_blend) - float(min_blend)) * prog
+
+    sub_blended = (1.0 - beta_vec) * zg_w + beta_vec * sub_full
+    gamma_orth = 1.0 / (1.0 + (d_eff / (float(orth_gate_scale) * cell_r)).square())
+    orth_delta = (zg_w - z0_w) - (mech_diff @ u_m.T)
+    p_mech = u_m @ u_m.T
+    mech_target = z0_w + ((sub_blended - z0_w) @ p_mech)
+    guided = mech_target + gamma_orth * orth_delta
+    if not planner.fallback_to_goal_when_disconnected and bool(unreach.any().item()):
+        guided = torch.where(unreach, z0_w, guided)
+    return guided.to(dtype=orig_dt), d_mech.squeeze(-1).to(dtype=orig_dt)

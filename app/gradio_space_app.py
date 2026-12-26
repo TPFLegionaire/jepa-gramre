@@ -1,4 +1,4 @@
-"""Interactive 4-tab Gradio / Hugging Face Space application for `jepa-gramreg` (v1.8.0+).
+"""Interactive 4-tab Gradio / Hugging Face Space application for `jepa-gramreg` (v1.9.0+).
 
 Allows researchers and practitioners to:
   1. Render live video-distracted 3D MuJoCo (`dm_control`, when installed locally) or 2D rigid-body
@@ -55,6 +55,16 @@ RESULTS_V05_PATH = RESULTS_DIR / "v05_dinov2_benchmark_results.json"
 DEFAULT_RES = 140  # 10x10 DINOv2-S/14 patch grid
 
 RESULT_VISUAL_MAP: dict[str, tuple[str, str, str]] = {
+    "v19_complete_column_sweep_results.json": (
+        "card25_v19_complete_column_sweep.png",
+        "card18_so101_v04_stereo_occlusion.gif",
+        "v1.9.0 & LeRobot v0.9.0 Complete 3-Column Sweep: OGBench, LIBERO-Core 3D & Real SO-101 (Theorem 21)",
+    ),
+    "v19_real_so101_complete_sweep_results.json": (
+        "card25b_v19_real_so101_complete_sweep.png",
+        "card18_so101_v04_stereo_occlusion.gif",
+        "LeRobot v0.9.0 Real Physical SO-101 6-DoF Dual-Webcam Complete 5-Regime Sweep (98.30% Clean, Theorem 21.3)",
+    ),
     "v18_unified_ogbench_and_libero_results.json": (
         "card24_v18_unified_ogbench_and_libero.png",
         "card15_hjepa_barrier_detour_rollout.gif",
@@ -938,6 +948,8 @@ def build_gradio_blocks() -> Any:
         (
             cand
             for cand in (
+                "v19_complete_column_sweep_results.json",
+                "v19_real_so101_complete_sweep_results.json",
                 "v18_unified_ogbench_and_libero_results.json",
                 "v17_ogbench_and_libero_results.json",
                 "v16_live_flow_prag_and_surgery_results.json",
@@ -961,16 +973,18 @@ def build_gradio_blocks() -> Any:
     _, init_gif_html, init_res_json = resolve_benchmark_visual_bundle(default_res_file)
 
     with gr.Blocks(
-        title="jepa-gramreg v1.8.0: Unified Voronoi-Subgoal 1-Step Reflow OGBench & Task-Queried DINOv2-Belief LIBERO-Core 3D",
+        title="jepa-gramreg v1.9.0: Complete 3-Column Benchmark Sweep Across OGBench, LIBERO-Core 3D & Real SO-101",
     ) as demo:
         gr.HTML(
             '<div style="padding-right:340px;line-height:1.5;">'
-            '<h2 style="margin:0 0 6px 0;"><code>jepa-gramreg v1.8.0</code> &amp; <code>lerobot-policy-jepa-gramreg v0.8.0</code></h2>'
-            "<p style=\"margin:0 0 8px 0;\">Voronoi-Subgoal-Routed 1-Step <code>PRAG</code>-Reflow Planning, Task-Queried <code>DINOv2</code> Keypoint-Spotlight Precision-Gated Multi-Camera Belief Filtering, "
+            '<h2 style="margin:0 0 6px 0;"><code>jepa-gramreg v1.9.0</code> &amp; <code>lerobot-policy-jepa-gramreg v0.9.0</code></h2>'
+            "<p style=\"margin:0 0 8px 0;\">Second-Order Spatial Orientation Moments, Zero-Privilege Causal Spatial Flicker Masking &amp; Trimmed-IQR White-Balance, "
+            "Per-Step Query Cross-Attention Action Chunking, Live-Passthrough Stereo Belief, Voronoi-Subgoal-Routed 1-Step <code>PRAG</code>-Reflow Planning, "
+            "Task-Queried <code>DINOv2</code> Keypoint-Spotlight Precision-Gated Multi-Camera Belief Filtering, "
             "Channel-Wise Affine-Invariant Local Center-Surround Retina Contrast, Contact-Guarded Selective Nullspace Quenching, "
             "Live-Target Clean-Latent Subspace Flow, Surprise-Gated Tropical Voronoi Edge Surgery, "
             "Multi-Task Shared-Actuator <code>Sim-to-Wild</code> Co-Training, Complementary 3D Stereo, and physical Hugging Face <code>LeRobot</code> <code>SO-101</code> control, backed by "
-            "<strong>20 machine-checked Lean 4.36.0 theorems</strong> (<code>0 sorry</code>, <code>0</code> custom axioms). "
+            "<strong>21 machine-checked Lean 4.36.0 theorems</strong> (<code>0 sorry</code>, <code>0</code> custom axioms). "
             '<a href="https://github.com/TPFLegionaire/jepa-gramre" target="_blank">Core GitHub</a> · '
             '<a href="https://github.com/TPFLegionaire/lerobot_policy_jepa_gramreg" target="_blank">LeRobot Plugin</a> · '
             '<a href="https://huggingface.co/ManuelBoissiere/lerobot-jepa-gramreg-so101-v04" target="_blank">HF Pretrained SO-101</a> · '

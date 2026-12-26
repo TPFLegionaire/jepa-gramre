@@ -13,8 +13,10 @@ from jepa_gramreg.belief import (
     ComplementaryStereoDiagnostics,
     KalmanWorldBeliefFilter,
     LocalRetinaContrastNorm,
+    TrimmedIQRChannelNorm,
     compute_camera_image_gate,
     compute_spatial_softmax_precision,
+    fit_unsupervised_causal_spatial_mask,
     infer_complementary_stereo_subspace,
 )
 from jepa_gramreg.curiosity import (
@@ -41,6 +43,7 @@ from jepa_gramreg.hierarchical import (
     HierarchicalGramianPlanner,
     HierarchicalPRAGReflowPlanner,
     HierarchicalSubgoalDiagnostics,
+    compute_mechanism_guided_subgoal,
     filter_macro_slow_modes_in_world,
     infer_active_macro_mechanism_subspace,
     infer_proprio_orthogonal_world_subspace,
@@ -117,7 +120,7 @@ from jepa_gramreg.subspace_flow import (
     selective_contact_nullspace_mask,
 )
 
-__version__ = "1.8.0"
+__version__ = "1.9.0"
 
 __all__ = [
     "__version__",
@@ -176,6 +179,7 @@ __all__ = [
     "SubspaceRankDiagnostics",
     "SupplyCoupledBalancedGramReg",
     "SupplyCoupledDiagnostics",
+    "TrimmedIQRChannelNorm",
     "WaypointAdapter",
     "WaypointStepResult",
     "align_subspace_procrustes",
@@ -184,6 +188,7 @@ __all__ = [
     "compute_camera_image_gate",
     "compute_controllability_gramian",
     "compute_gramian_spectrum_fast",
+    "compute_mechanism_guided_subgoal",
     "compute_spatial_softmax_precision",
     "conditional_action_variance_diagnostic",
     "contact_transitive_gramreg_loss",
@@ -195,6 +200,7 @@ __all__ = [
     "farthest_point_chart_indices",
     "filter_macro_slow_modes_in_world",
     "fit_affine_dynamics_ridge",
+    "fit_unsupervised_causal_spatial_mask",
     "gramian_curiosity_reward",
     "infer_active_macro_mechanism_subspace",
     "infer_complementary_stereo_subspace",

@@ -99,3 +99,9 @@ lean_lib «HierarchicalReflowDinoBeliefStatement» where
 
 @[default_target]
 lean_lib «HierarchicalReflowDinoBeliefProof» where
+
+@[default_target]
+lean_lib «OrientationMomentsConsensusReflowAndCrossAttnStatement» where
+
+@[default_target]
+lean_lib «OrientationMomentsConsensusReflowAndCrossAttnProof» where

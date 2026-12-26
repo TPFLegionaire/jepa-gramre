@@ -38,6 +38,7 @@ AUDITED_DECLARATIONS: list[tuple[str, str, str]] = [
     ("Theorem 18 (Live-Target Clean-Latent Subspace Flow, ORAG+PRAG Grounding & Surprise-Gated Edge Surgery)", "LiveFlowPragSurgeryProof.lean", "theorem18_live_flow_prag_and_edge_surgery_proof"),
     ("Theorem 19 (Markov Causal-Confusion Elimination, Contact-Guarded Selective Quenching & 1-Step PRAG-Reflow)", "ReflowCausalQuenchProof.lean", "theorem19_causal_markov_contact_quench_and_prag_reflow_proof"),
     ("Theorem 20 (Voronoi-Subgoal-Routed 1-Step PRAG-Reflow, DINOv2 Spotlight Belief Permanence & Affine Local Contrast Invariance)", "HierarchicalReflowDinoBeliefProof.lean", "theorem20_subgoal_reflow_dino_belief_proof"),
+    ("Theorem 21 (Closed-Loop Mechanism-Progress Consensus Reflow, Second-Order Spatial Orientation Moments & Cross-Attention Live-Passthrough Stereo Chunking)", "OrientationMomentsConsensusReflowAndCrossAttnProof.lean", "theorem21_orientation_moments_consensus_reflow_and_cross_attn_proof"),
 ]
 
 

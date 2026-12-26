@@ -82,17 +82,17 @@ sdk_version: {gradio_sdk_ver}
 app_file: app.py
 pinned: false
 license: mit
-short_description: Voronoi-Reflow OGBench & DINOv2-Belief LIBERO JEPA (v1.8)
+short_description: Complete 3-Column Sweep OGBench, LIBERO & SO-101 JEPA (v1.9)
 ---
 
-# `jepa-gramreg v1.8.0` Interactive World-Model Explorer
+# `jepa-gramreg v1.9.0` Interactive World-Model Explorer
 
-Interactive companion Space for **[`jepa-gramreg` (`v1.8.0`)](https://github.com/TPFLegionaire/jepa-gramre)** and **[`lerobot-policy-jepa-gramreg` (`v0.8.0`)](https://github.com/TPFLegionaire/lerobot_policy_jepa_gramreg)** (Zenodo DOIs: [`10.5281/zenodo.25316851`](https://doi.org/10.5281/zenodo.25316851) and [`10.5281/zenodo.25653124`](https://doi.org/10.5281/zenodo.25653124), **20 machine-checked Lean 4.36.0 theorems**, `0 sorry`, `0` custom axioms):
+Interactive companion Space for **[`jepa-gramreg` (`v1.9.0`)](https://github.com/TPFLegionaire/jepa-gramre)** and **[`lerobot-policy-jepa-gramreg` (`v0.9.0`)](https://github.com/TPFLegionaire/lerobot_policy_jepa_gramreg)** (Zenodo DOIs: [`10.5281/zenodo.25316851`](https://doi.org/10.5281/zenodo.25316851) and [`10.5281/zenodo.25653124`](https://doi.org/10.5281/zenodo.25653124), **21 machine-checked Lean 4.36.0 theorems**, `0 sorry`, `0` custom axioms):
 
 1. **Pretrained Meta `DINOv2-S/14` Spotlight, Auto-Rank Gramian, `v1.0` Kalman (`Theorem 12`) & `v1.1` Contact-Transitive Random-Play Inspector (`Theorem 13`)**
 2. **Live Auto-Rank `GramianSubspaceFlowPredictor` (`Theorems 9 & 18`) & `GramianCuriosityExplorer` (`Theorems 10 & 11`, `subspace_dim=None`)**
-3. **Live H-JEPA Voronoi Subgoal Planner & Zero-Gradient Tropical Edge Surgery (`Theorems 14 & 18`), Multi-Camera Occlusion Belief Filter (`KalmanWorldBeliefFilter`, `Theorem 15`), Complementary 3D Stereo (`Theorem 16`), Multi-Task `Sim-to-Wild` (`Theorem 17`), `DualResidualActionGrounder` (`ORAG + PRAG`, `Theorem 18`), Contact-Guarded Selective Quenching + 1-Step `PRAGReflowActionDistiller` (`Theorem 19`), & Unified `HierarchicalPRAGReflowPlanner` + Affine Retina Contrast (`Theorem 20`)**
-4. **Verified 5-Seed RTX 3090 Benchmark Results & Rollout GIF Browser (`v0.4` through `v1.8.0`, including Unified Voronoi-Subgoal 1-Step Reflow `OGBench` & Task-Queried `DINOv2`-Belief `LIBERO-Core 3D`, Zero-Shot `MuJoCo -> Real SO-101`, & 3-Camera Continuous Multi-Task `Sim-to-Wild`)**
+3. **Live H-JEPA Voronoi Subgoal Planner & Zero-Gradient Tropical Edge Surgery (`Theorems 14 & 18`), Multi-Camera Occlusion Belief Filter (`KalmanWorldBeliefFilter`, `Theorem 15`), Complementary 3D Stereo (`Theorem 16`), Multi-Task `Sim-to-Wild` (`Theorem 17`), `DualResidualActionGrounder` (`ORAG + PRAG`, `Theorem 18`), Contact-Guarded Selective Quenching + 1-Step `PRAGReflowActionDistiller` (`Theorem 19`), Unified `HierarchicalPRAGReflowPlanner` + Affine Retina Contrast (`Theorem 20`), & Second-Order Orientation Moments + Unsupervised Causal Flicker Masking (`Theorem 21`)**
+4. **Verified 5-Seed RTX 3090 Benchmark Results & Rollout GIF Browser (`v0.4` through `v1.9.0`, including Complete 3-Column Sweep Across Official `OGBench`, `LIBERO-Core 3D`, & Real Physical `SO-101` Dual-Webcam Hardware, Zero-Shot `MuJoCo -> Real SO-101`, & 3-Camera Continuous Multi-Task `Sim-to-Wild`)**
 """
         (stage / "README.md").write_text(space_readme, encoding="utf-8")
 
@@ -150,7 +150,7 @@ if __name__ == "__main__":
             repo_id=repo_id,
             repo_type="space",
             folder_path=str(stage),
-            commit_message="Deploy jepa-gramreg v1.8.0 4-tab Space with Voronoi-Subgoal 1-Step Reflow, Task-Queried DINOv2-Belief, Affine Retina Contrast (Theorem 20), and 5-seed OGBench & LIBERO-Core 3D benchmarks",
+            commit_message="Deploy jepa-gramreg v1.9.0 4-tab Space with Complete 3-Column Sweep across OGBench, LIBERO-Core 3D, and Real Physical SO-101 (Theorem 21)",
         )
 
     runtime = api.get_space_runtime(repo_id=repo_id)
