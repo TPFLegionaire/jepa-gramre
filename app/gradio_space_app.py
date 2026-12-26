@@ -974,7 +974,7 @@ def build_gradio_blocks() -> Any:
             '<a href="https://github.com/TPFLegionaire/jepa-gramre" target="_blank">Core GitHub</a> · '
             '<a href="https://github.com/TPFLegionaire/lerobot_policy_jepa_gramreg" target="_blank">LeRobot Plugin</a> · '
             '<a href="https://huggingface.co/ManuelBoissiere/lerobot-jepa-gramreg-so101-v04" target="_blank">HF Pretrained SO-101</a> · '
-            '<a href="https://doi.org/10.5281/zenodo.25640811" target="_blank">Zenodo Paper 2</a></p>'
+            '<a href="https://doi.org/10.5281/zenodo.25653124" target="_blank">Zenodo Paper 2</a></p>'
             "</div>"
         )
 

@@ -4,7 +4,7 @@ Unified Voronoi-subgoal-routed 1-step `PRAG`-Reflow planning, task-queried multi
 
 [![CI](https://github.com/TPFLegionaire/jepa-gramre/actions/workflows/ci.yml/badge.svg)](https://github.com/TPFLegionaire/jepa-gramre/actions/workflows/ci.yml)
 [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/TPFLegionaire/jepa-gramre/blob/main/notebooks/jepa_gramreg_quickstart.ipynb)
-[![Zenodo Paper 2 DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25640811.svg)](https://doi.org/10.5281/zenodo.25640811)
+[![Zenodo Paper 2 DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25653124.svg)](https://doi.org/10.5281/zenodo.25653124)
 [![Zenodo Paper 1 DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25316851.svg)](https://doi.org/10.5281/zenodo.25316851)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Lean 4.36.0](https://img.shields.io/badge/Lean-4.36.0%20(20%20theorems%2C%200%20sorry%2C%200%20custom%20axioms)-blue.svg)](lean/)
@@ -1156,8 +1156,8 @@ If you use `jepa-gramreg`, `Balanced-GramReg`, `SupplyCoupledBalancedGramReg`, `
   author       = {Boissiere, Manuel},
   year         = {2026},
   publisher    = {Zenodo},
-  doi          = {10.5281/zenodo.25640811},
-  url          = {https://zenodo.org/records/25640811}
+  doi          = {10.5281/zenodo.25653124},
+  url          = {https://zenodo.org/records/25653124}
 }
 
 @misc{boissiere2026balancedgramreg,

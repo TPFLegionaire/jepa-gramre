@@ -548,7 +548,7 @@ def build_html_manuscript() -> str:
   LeRobot Policy Plugin: https://github.com/TPFLegionaire/lerobot_policy_jepa_gramreg<br/>
   Live Space: https://huggingface.co/spaces/ManuelBoissiere/jepa-gramreg &middot;
   Visual Colab Quickstart: https://colab.research.google.com/github/TPFLegionaire/jepa-gramre/blob/main/notebooks/jepa_gramreg_quickstart.ipynb<br/>
-  Paper #2 Zenodo Concept DOI: 10.5281/zenodo.25464877 (v1.7.0 Record: 10.5281/zenodo.25640811) &middot; Paper #1 Zenodo DOI: 10.5281/zenodo.25316851
+  Paper #2 Zenodo Concept DOI: 10.5281/zenodo.25464877 (v1.8.0 Record: 10.5281/zenodo.25653124) &middot; Paper #1 Zenodo DOI: 10.5281/zenodo.25316851
 </div>
 
 <div class="abstract-box">

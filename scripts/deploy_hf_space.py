@@ -87,7 +87,7 @@ short_description: Voronoi-Reflow OGBench & DINOv2-Belief LIBERO JEPA (v1.8)
 
 # `jepa-gramreg v1.8.0` Interactive World-Model Explorer
 
-Interactive companion Space for **[`jepa-gramreg` (`v1.8.0`)](https://github.com/TPFLegionaire/jepa-gramre)** and **[`lerobot-policy-jepa-gramreg` (`v0.8.0`)](https://github.com/TPFLegionaire/lerobot_policy_jepa_gramreg)** (Zenodo DOIs: [`10.5281/zenodo.25316851`](https://doi.org/10.5281/zenodo.25316851) and [`10.5281/zenodo.25640811`](https://doi.org/10.5281/zenodo.25640811), **20 machine-checked Lean 4.36.0 theorems**, `0 sorry`, `0` custom axioms):
+Interactive companion Space for **[`jepa-gramreg` (`v1.8.0`)](https://github.com/TPFLegionaire/jepa-gramre)** and **[`lerobot-policy-jepa-gramreg` (`v0.8.0`)](https://github.com/TPFLegionaire/lerobot_policy_jepa_gramreg)** (Zenodo DOIs: [`10.5281/zenodo.25316851`](https://doi.org/10.5281/zenodo.25316851) and [`10.5281/zenodo.25653124`](https://doi.org/10.5281/zenodo.25653124), **20 machine-checked Lean 4.36.0 theorems**, `0 sorry`, `0` custom axioms):
 
 1. **Pretrained Meta `DINOv2-S/14` Spotlight, Auto-Rank Gramian, `v1.0` Kalman (`Theorem 12`) & `v1.1` Contact-Transitive Random-Play Inspector (`Theorem 13`)**
 2. **Live Auto-Rank `GramianSubspaceFlowPredictor` (`Theorems 9 & 18`) & `GramianCuriosityExplorer` (`Theorems 10 & 11`, `subspace_dim=None`)**
