@@ -10,6 +10,7 @@ Complete 3-column benchmark sweep (`v1.9.0` / `lerobot_policy_jepa_gramreg v0.9.
 [![Lean 4.36.0](https://img.shields.io/badge/Lean-4.36.0%20(21%20theorems%2C%200%20sorry%2C%200%20custom%20axioms)-blue.svg)](lean/)
 [![Version](https://img.shields.io/badge/Release-v1.9.0-16a34a.svg)](pyproject.toml)
 [![Hugging Face Space](https://img.shields.io/badge/Hugging%20Face%20Space-Live%20Explorer-f59e0b.svg)](https://huggingface.co/spaces/ManuelBoissiere/jepa-gramreg)
+[![3D Ecosystem Atlas](https://img.shields.io/badge/Three.js%203D%20Atlas-JEPA%20Ecosystem-10b981.svg)](docs/jepa_ecosystem_3d_atlas.html)
 
 <p align="center">
   <img src="docs/assets/card1_pixel_rollout_comparison.gif" alt="Closed-loop 64x64 RGB CartPole stabilization under moving visual distractors: Balanced-GramReg keeps the pole upright while isotropic LeJEPA SIGReg drops it" width="840" />
