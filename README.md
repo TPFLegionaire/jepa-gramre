@@ -4,7 +4,7 @@ Complete 3-column benchmark sweep (`v1.9.0` / `lerobot_policy_jepa_gramreg v0.9.
 
 [![CI](https://github.com/TPFLegionaire/jepa-gramre/actions/workflows/ci.yml/badge.svg)](https://github.com/TPFLegionaire/jepa-gramre/actions/workflows/ci.yml)
 [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/TPFLegionaire/jepa-gramre/blob/main/notebooks/jepa_gramreg_quickstart.ipynb)
-[![Zenodo Paper 2 DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25653124.svg)](https://doi.org/10.5281/zenodo.25653124)
+[![Zenodo Paper 2 DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25671488.svg)](https://doi.org/10.5281/zenodo.25671488)
 [![Zenodo Paper 1 DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25316851.svg)](https://doi.org/10.5281/zenodo.25316851)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Lean 4.36.0](https://img.shields.io/badge/Lean-4.36.0%20(21%20theorems%2C%200%20sorry%2C%200%20custom%20axioms)-blue.svg)](lean/)
@@ -1197,8 +1197,8 @@ If you use `jepa-gramreg`, `Balanced-GramReg`, `SupplyCoupledBalancedGramReg`, `
   author       = {Boissiere, Manuel},
   year         = {2026},
   publisher    = {Zenodo},
-  doi          = {10.5281/zenodo.25653124},
-  url          = {https://zenodo.org/records/25653124}
+  doi          = {10.5281/zenodo.25671488},
+  url          = {https://zenodo.org/records/25671488}
 }
 
 @misc{boissiere2026balancedgramreg,
